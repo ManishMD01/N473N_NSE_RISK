@@ -95,7 +95,9 @@ def _read_existing_frame(path, logger):
 
 
 def _existing_timestamps(frame, logger):
-    parsed = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+    parsed = pd.to_datetime(
+        frame["timestamp"], utc=True, errors="coerce", format="mixed"
+    )
     if parsed.isna().all():
         logger.error("Existing CSV contains no valid timestamps")
         return None
@@ -105,7 +107,9 @@ def _existing_timestamps(frame, logger):
 
 
 def _existing_keys(frame, logger):
-    parsed = pd.to_datetime(frame["timestamp"], utc=True, errors="coerce")
+    parsed = pd.to_datetime(
+        frame["timestamp"], utc=True, errors="coerce", format="mixed"
+    )
     if parsed.isna().all():
         logger.error("Existing CSV contains no valid timestamps")
         return None
@@ -136,6 +140,17 @@ def _legacy_csv_paths(date_dir):
     )
 
 
+def _row_keys(frame, logger):
+    parsed = pd.to_datetime(
+        frame["timestamp"], utc=True, errors="coerce", format="mixed"
+    )
+    valid = parsed.notna()
+    epoch = pd.Timestamp("1970-01-01", tz="UTC")
+    seconds = (parsed[valid] - epoch).dt.total_seconds()
+    symbols = frame.loc[valid, "symbol"].astype(str)
+    return {(str(symbol), int(value)) for symbol, value in zip(symbols, seconds)}
+
+
 def _merge_legacy_frames(date_dir, logger):
     legacy = _legacy_csv_paths(date_dir)
     if not legacy:
@@ -164,6 +179,28 @@ def _merge_legacy_frames(date_dir, logger):
         removable.append(path)
 
     if frames:
+        legacy_keys = set()
+        for frame in frames:
+            legacy_keys |= _row_keys(frame, logger)
+
+        existing_keys = _row_keys(existing, logger) if existing is not None else None
+        if existing_keys is not None and legacy_keys and legacy_keys <= existing_keys:
+            if config.REMOVE_LEGACY_FILES:
+                if failed:
+                    logger.error(
+                        "Not removing %d unreadable legacy CSV file(s) for %s: %s",
+                        len(failed),
+                        date_dir.name,
+                        ", ".join(failed),
+                    )
+                else:
+                    for path in removable:
+                        try:
+                            path.unlink()
+                        except OSError as exc:
+                            logger.error("Failed to remove legacy CSV %s: %s", path, exc)
+            return True
+
         merged = pd.concat(
             frames + ([existing] if existing is not None else []),
             ignore_index=True,
@@ -172,14 +209,15 @@ def _merge_legacy_frames(date_dir, logger):
             merged["timestamp"],
             utc=True,
             errors="coerce",
+            format="mixed",
         )
         valid = merged["timestamp"].notna()
         merged = merged.loc[valid].copy()
         merged["timestamp"] = merged["timestamp"].dt.tz_convert(market_calendar.TZ)
         merged = merged.sort_values(["timestamp", "symbol"], kind="mergesort")
-        before = len(merged)
         merged = merged.drop_duplicates(subset=["symbol", "timestamp"], keep="last")
         merged = merged[config.CSV_COLUMNS]
+        merged["timestamp"] = merged["timestamp"].map(lambda value: value.isoformat())
         try:
             _atomic_write_csv(merged, combined, logger)
         except Exception as exc:
@@ -412,6 +450,7 @@ def compact_day(trading_date, logger):
                 frame["timestamp"],
                 utc=True,
                 errors="coerce",
+                format="mixed",
             )
             frame = frame.dropna(
                 subset=["timestamp", "symbol", "open", "high", "low", "close", "volume"]
@@ -488,6 +527,7 @@ def compact_day(trading_date, logger):
                 frame["timestamp"],
                 utc=True,
                 errors="coerce",
+                format="mixed",
             )
             frame = frame.dropna(
                 subset=["timestamp", "symbol", "open", "high", "low", "close", "volume"]
@@ -507,7 +547,7 @@ def compact_day(trading_date, logger):
             )
             total_rows += len(frame)
             logger.info(
-                "Compactded %s: %d rows (%d duplicates removed) -> %s",
+                "Compacted %s: %d rows (%d duplicates removed) -> %s",
                 symbol,
                 len(frame),
                 before - len(frame),
