@@ -1,0 +1,60 @@
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+
+DATA_DIR = BASE_DIR / "data"
+LOG_DIR = BASE_DIR / "logs"
+
+SYMBOLS = [
+    "RELIANCE.NS",
+    "TCS.NS",
+    "HDFCBANK.NS",
+    "ICICIBANK.NS",
+    "INFY.NS",
+    "BHARTIARTL.NS",
+    "SBIN.NS",
+    "LICI.NS",
+    "ITC.NS",
+    "LT.NS",
+]
+
+TIMEZONE = "Asia/Kolkata"
+
+MARKET_OPEN_TIME = "09:15"
+MARKET_CLOSE_TIME = "15:30"
+
+POLL_INTERVAL_SECONDS = 60
+
+DOWNLOAD_PERIOD = "1d"
+DOWNLOAD_INTERVAL = "1m"
+DOWNLOAD_GROUP_BY = "ticker"
+DOWNLOAD_THREADS = True
+DOWNLOAD_TIMEOUT_SECONDS = 30
+
+MAX_FETCH_ATTEMPTS = 3
+RETRY_BASE_DELAY_SECONDS = 2.0
+RETRY_MAX_DELAY_SECONDS = 30.0
+
+CSV_COLUMNS = [
+    "timestamp",
+    "symbol",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "ingested_at_ist",
+]
+
+COMBINED_FILES = True
+COMBINED_CSV_NAME = "combined.csv"
+COMBINED_PARQUET_NAME = "combined.parquet"
+REMOVE_LEGACY_FILES = True
+
+PARQUET_COMPRESSION = "snappy"
+
+LOG_FILE = LOG_DIR / "pipeline.log"
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_BACKUP_COUNT = 5
+
+NSE_HOLIDAYS = frozenset()

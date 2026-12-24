@@ -1,0 +1,130 @@
+# NSE Real-Time 1-Minute Data Pipeline
+
+A lightweight, zero-cost Python pipeline that polls NSE intraday data through the
+unofficial `yfinance` endpoints and stores each day's bars in local CSV files and
+compacted Parquet files. No brokerage account, API key, or paid data subscription
+is required.
+
+## Features
+
+- Polls the configured watchlist in one `yf.download` batch every 60 seconds.
+- Active only during NSE hours: 09:15-15:30 IST, Monday-Friday, with optional
+  holiday dates in `config.py`.
+- Retries failed batches with exponential backoff and jitter, with extra delay for
+  HTTP 429 / rate-limit responses.
+- Normalizes yfinance MultiIndex columns for single-symbol and multi-symbol responses.
+- Extracts the latest completed 1-minute bar per symbol and appends it to a daily
+  CSV with deduplication against existing timestamps.
+- Validates the latest bar before writing and logs skipped/empty symbols.
+- Compacts and deduplicates each day's CSVs into Snappy-compressed Parquet after
+  15:30 IST, using `drop_duplicates(keep="last")` and chronological sorting.
+- Logs to the console and a rotating `logs/pipeline.log`, including fetch duration,
+  rows written, compaction statistics, and skipped symbols.
+- Handles SIGINT/SIGTERM gracefully and runs a single-cycle `--test-once` mode.
+
+## Requirements
+
+- Python 3.10+
+- `yfinance`, `pandas`, `pyarrow`, `pytz`, and `requests` (see `requirements.txt`)
+
+## Setup
+
+```bash
+cd nse_realtime_pipeline
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+## Run
+
+Normal operation (market hours only, automatic end-of-day compaction):
+
+```bash
+python main.py
+```
+
+Single fetch-and-save cycle regardless of the current IST time, useful for an
+immediate smoke test:
+
+```bash
+python main.py --test-once
+```
+
+Manually compact today's CSVs to Parquet and exit:
+
+```bash
+python main.py --compact
+```
+
+The pipeline writes to `data/` and `logs/` relative to the project directory.
+Run one instance at a time so daily files are not written concurrently.
+
+## Data Layout
+
+```text
+data/
+  2026-12-24/
+    RELIANCE.NS.csv
+    RELIANCE.NS.parquet
+    ...
+  .compacted/
+    2026-12-24.done
+logs/
+  pipeline.log
+```
+
+CSV files are the raw append-only daily archive. Parquet files are derived,
+compacted views and can be regenerated with `python main.py --compact`.
+CSV files are intentionally retained after compaction.
+
+CSV columns:
+
+| Column | Description |
+| --- | --- |
+| `timestamp` | Bar start time in IST (ISO 8601 with offset) |
+| `symbol` | NSE symbol, including the `.NS` exchange suffix |
+| `open`, `high`, `low`, `close` | 1-minute OHLC prices |
+| `volume` | 1-minute traded volume |
+| `ingested_at_ist` | UTC->IST timestamp when the row was appended |
+
+Parquet files use the same columns and schema, with `timestamp` stored as an
+IST-aware timestamp.
+
+## Behavior Details
+
+- Outside market hours the loop makes no routine network requests and wakes once
+  per minute to check for the open, close, or compaction state. A process that
+  was running through the close makes one final fetch after 15:30 to capture the
+  completed 15:29 bar before compaction; a process started after the close only
+  compacts.
+- The latest completed bar is strictly the last bar whose start time is before the
+  current minute boundary. The current, still-forming minute is not written.
+- `--test-once` bypasses market-hours and completed-bar restrictions so it can be
+  run at any time; it writes the newest available bar for each symbol, using that
+  bar's trading date directory.
+- Appends read and validate the existing CSV, normalize column order if needed,
+  and skip any bar already present. If an existing CSV has missing or extra
+  columns, the pipeline logs an error and skips appending that symbol instead of
+  corrupting it. Compaction re-sorts and deduplicates with `keep="last"`.
+- A `.compacted/YYYY-MM-DD.done` marker prevents repeated end-of-day compaction.
+  `--compact` forces a compaction run.
+- If a batch contains some unusable symbols, those symbols are logged and skipped;
+  the rest are stored normally. If every symbol fails, the batch is retried.
+- The default watchlist is the top 10 Nifty stocks. `config.py` is the single
+  place to change it; any NSE `.NS` symbols can be used, including a full
+  Nifty 50 list, without changing the fetching or storage code.
+
+## Operational Notes
+
+- `yfinance` is an unofficial, community-maintained interface to Yahoo Finance
+  endpoints. It can change, rate-limit, or become unavailable without notice. The
+  pipeline is designed to survive transient failures with retries and to continue
+  on the next poll.
+- NSE market holidays are not fetched. Add dates to `NSE_HOLIDAYS` in `config.py`
+  if you need them observed.
+- For long-running deployment, use a process supervisor such as systemd or a
+  container restart policy. Keep the process running across market days; daily
+  directories and compaction markers are created automatically.
+- This project is for educational/personal data collection. Respect the data
+  source's terms, rate limits, and your exchange's regulations.
