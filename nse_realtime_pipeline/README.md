@@ -14,10 +14,17 @@ is required.
   HTTP 429 / rate-limit responses.
 - Normalizes yfinance MultiIndex columns for single-symbol and multi-symbol responses.
 - Extracts the latest completed 1-minute bar per symbol and appends it to a daily
-  CSV with deduplication against existing timestamps.
+  combined CSV (`data/YYYY-MM-DD/combined.csv`) with deduplication against
+  existing `(symbol, timestamp)` pairs. Set `COMBINED_FILES=False` in `config.py`
+  to write one CSV per symbol instead (`data/YYYY-MM-DD/&lt;SYMBOL&gt;.csv`).
 - Validates the latest bar before writing and logs skipped/empty symbols.
-- Compacts and deduplicates each day's CSVs into Snappy-compressed Parquet after
-  15:30 IST, using `drop_duplicates(keep="last")` and chronological sorting.
+- Compacts and deduplicates each day's combined CSV into a Snappy-compressed
+  combined Parquet file (`data/YYYY-MM-DD/combined.parquet`) after 15:30 IST,
+  using `drop_duplicates(keep="last")` and chronological sorting.
+- When `REMOVE_LEGACY_FILES=True` (default), existing per-symbol CSVs are migrated
+  into the combined CSV on first write/compaction and then removed, along with any
+  per-symbol Parquet files, so the system holds one combined CSV + one combined
+  Parquet per day instead of many per-symbol files.
 - Logs to the console and a rotating `logs/pipeline.log`, including fetch duration,
   rows written, compaction statistics, and skipped symbols.
 - Handles SIGINT/SIGTERM gracefully and runs a single-cycle `--test-once` mode.
@@ -60,7 +67,33 @@ python main.py --compact
 The pipeline writes to `data/` and `logs/` relative to the project directory.
 Run one instance at a time so daily files are not written concurrently.
 
+## Configuration
+
+Storage behavior is controlled in `config.py`:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `COMBINED_FILES` | `True` | Write one daily `combined.csv` for all symbols instead of one CSV per symbol |
+| `COMBINED_CSV_NAME` | `"combined.csv"` | Filename of the combined daily CSV |
+| `COMBINED_PARQUET_NAME` | `"combined.parquet"` | Filename of the combined daily Parquet compaction output |
+| `REMOVE_LEGACY_FILES` | `True` | Migrate existing per-symbol CSVs into the combined file and remove them plus any per-symbol Parquet files |
+
 ## Data Layout
+
+Combined daily files (default, `COMBINED_FILES=True`):
+
+```text
+data/
+  2026-12-24/
+    combined.csv
+    combined.parquet
+  .compacted/
+    2026-12-24.done
+logs/
+  pipeline.log
+```
+
+Per-symbol files (`COMBINED_FILES=False`):
 
 ```text
 data/
@@ -70,8 +103,6 @@ data/
     ...
   .compacted/
     2026-12-24.done
-logs/
-  pipeline.log
 ```
 
 CSV files are the raw append-only daily archive. Parquet files are derived,
