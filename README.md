@@ -67,9 +67,7 @@ an alternative for smoke tests / one-off runs — do not run both at the same ti
 cd nse_realtime_pipeline
 source .venv/bin/activate
 export AIRFLOW_HOME="$PWD/Airflow"
-./setup.sh                         # installs deps, copies DAGs, initializes DuckDB
-pip install "apache-airflow[mysql]" mysqlclient   # optional MySQL metadata store
-./setup_airflow_mysql.sh           # configures MySQL metadata DB + airflow db migrate
+./setup.sh                         # installs deps, copies DAGs, initializes DuckDB & MySQL metadata store
 airflow standalone
 ```
 
