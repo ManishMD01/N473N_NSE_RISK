@@ -149,6 +149,32 @@ IST-aware timestamp.
   place to change it; any NSE `.NS` symbols can be used, including a full
   Nifty 50 list, without changing the fetching or storage code.
 
+## Apache Airflow (optional)
+
+For failure visibility in the Airflow UI, two DAGs are provided in `dags/`:
+
+- `nse_intraday` — runs every minute 09:00–15:59 IST, Mon–Fri; skips outside
+  market hours; fetches and stores the latest completed bar. Raises on failure.
+- `nse_eod_compact` — runs at 15:31 IST, Mon–Fri; first fetches the completed
+  15:29 bar (allow_partial), then compacts the day's CSV into Parquet. Raises
+  on failure.
+
+Install Airflow separately (heavy dependency):
+
+```bash
+pip install -r requirements-airflow.txt
+export AIRFLOW_HOME=/path/to/airflow
+airflow db migrate
+cp -r dags "$AIRFLOW_HOME/dags"
+airflow standalone
+```
+
+Set `PYTHONPATH` to the project directory so the DAGs can import `airflow_runner`.
+The DAGs reuse the same `config.py` / storage code and cover the full flow
+(intraday polling + final 15:29 fetch + compaction), so the long-running
+`python main.py` service is not needed when using Airflow. Do not run both
+at the same time.
+
 ## Setup and Migration
 
 Fresh install on a new system:
@@ -184,12 +210,3 @@ The migration copies missing files and verifies DuckDB row counts and per-day CS
   directories and compaction markers are created automatically.
 - This project is for educational/personal data collection. Respect the data
   source's terms, rate limits, and your exchange's regulations.
-## Airflow (optional)
-
-DAGs are in `dags/`:
-- `nse_intraday_poll` — runs every minute 09:00–15:59 IST on weekdays, calls `main.py --test-once`.
-- `nse_eod_compact` — runs at 15:35 IST on weekdays, calls `main.py --compact`.
-
-Set `NSE_PIPELINE_DIR` to override the project path. Airflow is not in `requirements.txt`; install it separately
-(e.g. `pip install apache-airflow`). Backfill of full historical days is not automated; use a custom script or
-run `--test-once` per day.
