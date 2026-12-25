@@ -66,7 +66,7 @@ an alternative for smoke tests / one-off runs — do not run both at the same ti
 ```bash
 cd nse_realtime_pipeline
 source venv/bin/activate
-export AIRFLOW_HOME="$PWD/.venv/Airflow"
+export AIRFLOW_HOME="$PWD/venv/Airflow"
 ./scripts/setup.sh                         # installs deps, copies DAGs, initializes DuckDB & MySQL metadata store
 airflow standalone
 ```
