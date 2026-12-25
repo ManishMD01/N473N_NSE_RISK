@@ -32,39 +32,24 @@ def ensure_table():
     conn.close()
 
 
-def upsert_rows(frame):
-    if frame is None or frame.empty:
-        return 0
-    conn = None
-    try:
-        ensure_table()
-        conn = _connect()
-        conn.register("incoming", frame)
-        conn.execute(
-            """
-            INSERT OR REPLACE INTO ohlcv
-            (timestamp, symbol, open, high, low, close, volume, ingested_at_ist)
-            SELECT
-                CAST(timestamp AS TIMESTAMPTZ),
-                symbol,
-                open, high, low, close, volume,
-                CAST(ingested_at_ist AS TIMESTAMPTZ)
-            FROM incoming
-            """
+def ensure_market_depth_table():
+    conn = _connect()
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS market_depth (
+            timestamp TIMESTAMPTZ,
+            symbol VARCHAR,
+            bid_price DOUBLE,
+            ask_price DOUBLE,
+            bid_qty DOUBLE,
+            ask_qty DOUBLE,
+            last_traded_qty DOUBLE,
+            ingested_at_ist TIMESTAMPTZ,
+            PRIMARY KEY (symbol, timestamp)
         )
-        conn.unregister("incoming")
-        if conn is not None:
-            conn.close()
-        return len(frame)
-    except Exception:
-        if conn is not None:
-            try:
-                conn.close()
-            except Exception as exc:
-                import logging
-
-                logging.getLogger("nse_pipeline").debug("DuckDB close failed: %s", exc)
-        raise
+        """
+    )
+    conn.close()
 
 
 def ensure_fundamentals_table():
@@ -113,6 +98,78 @@ def ensure_fundamentals_table():
         """
     )
     conn.close()
+
+
+def upsert_rows(frame):
+    if frame is None or frame.empty:
+        return 0
+    conn = None
+    try:
+        ensure_table()
+        conn = _connect()
+        conn.register("incoming", frame)
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO ohlcv
+            (timestamp, symbol, open, high, low, close, volume, ingested_at_ist)
+            SELECT
+                CAST(timestamp AS TIMESTAMPTZ),
+                symbol,
+                open, high, low, close, volume,
+                CAST(ingested_at_ist AS TIMESTAMPTZ)
+            FROM incoming
+            """
+        )
+        conn.unregister("incoming")
+        if conn is not None:
+            conn.close()
+        return len(frame)
+    except Exception:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception as exc:
+                import logging
+
+                logging.getLogger("nse_pipeline").debug("DuckDB close failed: %s", exc)
+        raise
+
+
+def upsert_market_depth(frame):
+    if frame is None or frame.empty:
+        return 0
+    conn = None
+    try:
+        ensure_market_depth_table()
+        conn = _connect()
+        conn.register("incoming", frame)
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO market_depth
+            (timestamp, symbol, bid_price, ask_price, bid_qty, ask_qty,
+             last_traded_qty, ingested_at_ist)
+            SELECT
+                CAST(timestamp AS TIMESTAMPTZ),
+                symbol,
+                bid_price, ask_price, bid_qty, ask_qty,
+                last_traded_qty,
+                CAST(ingested_at_ist AS TIMESTAMPTZ)
+            FROM incoming
+            """
+        )
+        conn.unregister("incoming")
+        if conn is not None:
+            conn.close()
+        return len(frame)
+    except Exception:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception as exc:
+                import logging
+
+                logging.getLogger("nse_pipeline").debug("DuckDB close failed: %s", exc)
+        raise
 
 
 def upsert_fundamentals(frame):

@@ -46,6 +46,31 @@ CSV_COLUMNS = [
     "ingested_at_ist",
 ]
 
+MARKET_DEPTH_ENABLED = True
+MARKET_DEPTH_FILE_NAME = "NSE_Stock_MarketDepth"
+MARKET_DEPTH_DB_TABLE = "market_depth"
+MARKET_DEPTH_INTERVAL_MINUTES = 60
+
+MARKET_DEPTH_COLUMNS = [
+    "timestamp",
+    "symbol",
+    "bid_price",
+    "ask_price",
+    "bid_qty",
+    "ask_qty",
+    "last_traded_qty",
+    "ingested_at_ist",
+]
+
+def market_depth_csv_name(trading_date):
+    return f"{MARKET_DEPTH_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.csv"
+
+def market_depth_parquet_name(trading_date):
+    return f"{MARKET_DEPTH_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.parquet"
+
+USE_NSEPYTHON = True
+NSEPYTHON_DELAY_SECONDS = 1.0
+
 COMBINED_FILES = True
 COMBINED_FILE_NAME = "NSE_Stock_Data"
 

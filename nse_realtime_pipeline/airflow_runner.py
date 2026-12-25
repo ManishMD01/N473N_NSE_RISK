@@ -94,6 +94,43 @@ def compute_fundamentals():
     logger.info("Fundamentals complete for %s", today.isoformat())
 
 
+def compute_market_depth():
+    if not config.MARKET_DEPTH_ENABLED:
+        logger.info("MARKET_DEPTH_ENABLED is False; skipping market depth")
+        return
+    try:
+        import nse_quote
+    except Exception as exc:
+        raise RuntimeError(f"Cannot import nse_quote module: {exc}")
+    try:
+        import db
+    except Exception as exc:
+        raise RuntimeError(f"Cannot import db module: {exc}")
+    today = market_calendar.now_ist().date()
+    quotes = nse_quote.fetch_all_quotes(config.SYMBOLS, logger)
+    if not quotes:
+        raise RuntimeError(f"No market depth quotes fetched for {today.isoformat()}")
+    now_ist = market_calendar.now_ist()
+    rows = []
+    for symbol, q in quotes.items():
+        rows.append({
+            "timestamp": now_ist.isoformat(),
+            "symbol": symbol,
+            "bid_price": q.get("bid_price"),
+            "ask_price": q.get("ask_price"),
+            "bid_qty": q.get("bid_qty"),
+            "ask_qty": q.get("ask_qty"),
+            "last_traded_qty": q.get("last_traded_qty"),
+            "ingested_at_ist": now_ist.isoformat(),
+        })
+    import pandas as pd
+    frame = pd.DataFrame(rows, columns=config.MARKET_DEPTH_COLUMNS)
+    ok = db.upsert_market_depth(frame)
+    if ok == 0:
+        raise RuntimeError(f"Market depth upsert failed for {today.isoformat()}")
+    logger.info("Market depth complete for %s: %d row(s)", today.isoformat(), ok)
+
+
 def upload_day_to_gdrive(trading_date=None):
     if not config.GDRIVE_ENABLED:
         logger.info("GDRIVE_ENABLED is False; skipping Drive upload")
