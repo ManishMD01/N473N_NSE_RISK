@@ -85,9 +85,9 @@ Four DAGs run automatically during market hours (Mon–Fri):
   uploads the day's generated CSV/Parquet/DuckDB files to Google Drive. Supports
   manual triggers with a `trading_date` conf for backfilling missed days.
 
-DAGs live in `dags/` and are copied into `.venv/Airflow/dags/` by `scripts/setup.sh`. The DAGs
+DAGs live in `dags/` and are copied into `venv/Airflow/dags/` by `scripts/setup.sh`. The DAGs
 auto-detect the project directory whether placed in `<project>/dags/` or
-`<project>/.venv/Airflow/dags/`. The DAGs reuse the same `config.py` / storage code and
+`<project>/venv/Airflow/dags/`. The DAGs reuse the same `config.py` / storage code and
 cover the full flow (intraday polling + market depth + final 15:29 fetch +
 compaction + Drive upload), so the long-running `python main.py` service is not
 needed when using Airflow.
@@ -392,7 +392,7 @@ nse_realtime_pipeline/
 │   ├── nse_gdrive_upload_dag.py
 │   ├── nse_intraday_dag.py
 │   └── nse_market_depth_dag.py
-├── .venv/                      # Virtual environment (gitignored)
+├── venv/                      # Virtual environment (gitignored)
 │   └── Airflow/                # Airflow home (created by setup.sh, gitignored)
 │       ├── airflow.cfg         # Configured by setup.sh (MySQL metadata)
 │       └── dags/               # DAGs copied here by setup.sh

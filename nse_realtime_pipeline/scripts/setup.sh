@@ -15,7 +15,7 @@ MYSQL_ROOT_PW="${2:-root}"
 MYSQL_USER="airflow"
 MYSQL_DB="airflow"
 MYSQL_PW="airflow"
-VENV_DIR="${VENV_DIR:-$PROJECT_DIR/.venv}"
+VENV_DIR="${VENV_DIR:-$PROJECT_DIR/venv}"
 AIRFLOW_HOME="${AIRFLOW_HOME:-$VENV_DIR/Airflow}"
 AIRFLOW_CFG="$AIRFLOW_HOME/airflow.cfg"
 
