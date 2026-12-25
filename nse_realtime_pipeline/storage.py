@@ -130,13 +130,13 @@ def _atomic_write_csv(frame, path, logger):
         raise
 
 
-def _legacy_csv_paths(date_dir):
+def _legacy_csv_paths(date_dir, combined_name):
     if not date_dir.exists():
         return []
     return sorted(
         path
         for path in date_dir.glob("*.csv")
-        if path.name != config.COMBINED_CSV_NAME
+        if path.name != combined_name
     )
 
 
@@ -151,12 +151,14 @@ def _row_keys(frame, logger):
     return {(str(symbol), int(value)) for symbol, value in zip(symbols, seconds)}
 
 
-def _merge_legacy_frames(date_dir, logger):
-    legacy = _legacy_csv_paths(date_dir)
+def _merge_legacy_frames(trading_date, logger):
+    date_dir = config.DATA_DIR / trading_date.isoformat()
+    combined_name = config.combined_csv_name(trading_date)
+    legacy = _legacy_csv_paths(date_dir, combined_name)
     if not legacy:
         return True
 
-    combined = date_dir / config.COMBINED_CSV_NAME
+    combined = date_dir / combined_name
     existing = None
     if combined.exists() and combined.stat().st_size > 0:
         existing = _read_existing_frame(combined, logger)
@@ -190,7 +192,7 @@ def _merge_legacy_frames(date_dir, logger):
                     logger.error(
                         "Not removing %d unreadable legacy CSV file(s) for %s: %s",
                         len(failed),
-                        date_dir.name,
+                        trading_date.isoformat(),
                         ", ".join(failed),
                     )
                 else:
@@ -226,7 +228,7 @@ def _merge_legacy_frames(date_dir, logger):
         logger.info(
             "Migrated %d legacy CSV row(s) for %s into %s",
             sum(len(frame) for frame in frames),
-            date_dir.name,
+            trading_date.isoformat(),
             combined.name,
         )
 
@@ -235,7 +237,7 @@ def _merge_legacy_frames(date_dir, logger):
             logger.error(
                 "Not removing %d unreadable legacy CSV file(s) for %s: %s",
                 len(failed),
-                date_dir.name,
+                trading_date.isoformat(),
                 ", ".join(failed),
             )
         else:
@@ -282,10 +284,10 @@ def _append_row(symbol, row, bar_timestamp, trading_date, logger):
 def _append_combined(rows, trading_date, logger):
     date_dir = config.DATA_DIR / trading_date.isoformat()
     date_dir.mkdir(parents=True, exist_ok=True)
-    if not _merge_legacy_frames(date_dir, logger):
+    if not _merge_legacy_frames(trading_date, logger):
         return {symbol: 0 for symbol in rows}
 
-    path = date_dir / config.COMBINED_CSV_NAME
+    path = date_dir / config.combined_csv_name(trading_date)
     keys = set()
     if path.exists() and path.stat().st_size > 0:
         existing = _read_existing_frame(path, logger)
@@ -425,15 +427,17 @@ def compact_day(trading_date, logger):
         return True
 
     if config.COMBINED_FILES:
-        if not _merge_legacy_frames(date_dir, logger):
+        if not _merge_legacy_frames(trading_date, logger):
             logger.error(
                 "Compaction for %s aborted: legacy CSV merge failed",
                 trading_date.isoformat(),
             )
             return False
 
-        combined = date_dir / config.COMBINED_CSV_NAME
-        parquet_path = date_dir / config.COMBINED_PARQUET_NAME
+        combined_name = config.combined_csv_name(trading_date)
+        parquet_name = config.combined_parquet_name(trading_date)
+        combined = date_dir / combined_name
+        parquet_path = date_dir / parquet_name
         if not combined.exists() or combined.stat().st_size == 0:
             logger.error("No combined CSV to compact for %s", trading_date.isoformat())
             return False
@@ -469,13 +473,13 @@ def compact_day(trading_date, logger):
                 compression=config.PARQUET_COMPRESSION,
             )
             if config.REMOVE_LEGACY_FILES:
-                for path in _legacy_csv_paths(date_dir):
+                for path in _legacy_csv_paths(date_dir, combined_name):
                     try:
                         path.unlink()
                     except OSError as exc:
                         logger.error("Failed to remove legacy CSV %s: %s", path, exc)
                 for legacy_parquet in sorted(date_dir.glob("*.parquet")):
-                    if legacy_parquet.name != config.COMBINED_PARQUET_NAME:
+                    if legacy_parquet.name != parquet_name:
                         try:
                             legacy_parquet.unlink()
                         except OSError as exc:

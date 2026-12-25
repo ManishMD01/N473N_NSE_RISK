@@ -47,8 +47,14 @@ CSV_COLUMNS = [
 ]
 
 COMBINED_FILES = True
-COMBINED_CSV_NAME = "combined.csv"
-COMBINED_PARQUET_NAME = "combined.parquet"
+COMBINED_FILE_NAME = "NSE_Stock_Data"
+
+def combined_csv_name(trading_date):
+    return f"{COMBINED_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.csv"
+
+def combined_parquet_name(trading_date):
+    return f"{COMBINED_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.parquet"
+
 REMOVE_LEGACY_FILES = True
 
 PARQUET_COMPRESSION = "snappy"
