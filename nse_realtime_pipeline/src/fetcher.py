@@ -5,7 +5,7 @@ import pandas as pd
 import yfinance as yf
 
 import config
-import market_calendar
+from src import market_calendar
 
 
 class FetchError(Exception):

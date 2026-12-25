@@ -65,9 +65,9 @@ an alternative for smoke tests / one-off runs — do not run both at the same ti
 
 ```bash
 cd nse_realtime_pipeline
-source venv/bin/activate
-export AIRFLOW_HOME="$PWD/venv/Airflow"
-./setup.sh                         # installs deps, copies DAGs, initializes DuckDB & local SQLite metadata
+source .venv/bin/activate
+export AIRFLOW_HOME="$PWD/Airflow"
+./scripts/setup.sh                         # installs deps, copies DAGs, initializes DuckDB & MySQL metadata store
 airflow standalone
 ```
 
@@ -85,7 +85,7 @@ Four DAGs run automatically during market hours (Mon–Fri):
   uploads the day's generated CSV/Parquet/DuckDB files to Google Drive. Supports
   manual triggers with a `trading_date` conf for backfilling missed days.
 
-DAGs live in `dags/` and are copied into `Airflow/dags/` by `setup.sh`. The DAGs
+DAGs live in `dags/` and are copied into `Airflow/dags/` by `scripts/setup.sh`. The DAGs
 auto-detect the project directory whether placed in `<project>/dags/` or
 `<project>/Airflow/dags/`. The DAGs reuse the same `config.py` / storage code and
 cover the full flow (intraday polling + market depth + final 15:29 fetch +
@@ -123,7 +123,7 @@ sql_alchemy_conn = postgresql+psycopg2://airflow:airflow@localhost:5432/airflow
 Then run `airflow db migrate` to create the Airflow metadata schema. This is
 completely separate from our `data/nse.duckdb` pipeline data store.
 
-`./setup.sh` initializes Airflow's default local SQLite metadata database and runs
+`./scripts/setup.sh` initializes Airflow's metadata database (SQLite by default, MySQL when configured) and runs
 `airflow db migrate`; it does not require administrator access. For a multi-user or production Airflow
 deployment, configure PostgreSQL or MySQL manually using one of the connection
 examples above before running the scheduler and workers.
@@ -347,21 +347,57 @@ Fresh install on a new system:
 
 ```bash
 cd nse_realtime_pipeline
-chmod +x setup.sh
-./setup.sh
+chmod +x scripts/setup.sh
+./scripts/setup.sh
 ```
 
 Migrate an existing `data/` directory (CSVs, Parquets, `.compacted` markers, DuckDB) without
 overwriting:
 
 ```bash
-./setup.sh /path/to/old/data
+./scripts/setup.sh /path/to/old/data
 # or directly:
-python migrate_data.py --source /path/to/old/data --target ./data
+PYTHONPATH=. python src/migrate_data.py --source /path/to/old/data --target ./data
 ```
 
 The migration copies missing files and verifies DuckDB row counts and per-day CSV sets; use
 `--force` to overwrite. `nse.duckdb` is a single file and can also be copied manually.
+
+## Directory Layout
+
+```text
+nse_realtime_pipeline/
+├── config.py                  # All pipeline configuration
+├── main.py                    # Pipeline entry point (run: python main.py)
+├── requirements.txt           # Core pipeline dependencies
+├── requirements-airflow.txt   # Airflow dependencies
+├── ruff.toml                  # Ruff lint configuration
+├── .gitignore
+├── scripts/
+│   └── setup.sh               # One-command setup (deps, MySQL, Airflow, DuckDB)
+├── src/
+│   ├── __init__.py
+│   ├── airflow_runner.py      # Airflow task entry points
+│   ├── db.py                  # DuckDB persistence layer
+│   ├── fetcher.py             # yfinance data fetching
+│   ├── fundamentals.py        # Stock fundamentals
+│   ├── gdrive.py              # Google Drive backup
+│   ├── market_calendar.py     # NSE market hours/calendar
+│   ├── migrate_data.py        # Legacy data migration
+│   ├── nse_quote.py           # NSEIndia market depth quotes
+│   ├── statistics.py          # Daily statistics computation
+│   └── storage.py             # CSV/Parquet combined storage
+├── dags/                      # Airflow DAGs
+│   ├── nse_eod_compact_dag.py
+│   ├── nse_gdrive_upload_dag.py
+│   ├── nse_intraday_dag.py
+│   └── nse_market_depth_dag.py
+├── data/                      # Daily CSV/Parquet output (created at runtime)
+├── logs/                      # Rotating pipeline.log (created at runtime)
+└── Airflow/                   # Airflow home (created by setup.sh)
+    ├── airflow.cfg            # Configured by setup.sh (MySQL metadata)
+    └── dags/                  # DAGs copied here by setup.sh
+```
 
 ## Operational Notes
 

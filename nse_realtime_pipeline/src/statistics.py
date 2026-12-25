@@ -3,7 +3,7 @@ import math
 import pandas as pd
 
 import config
-import market_calendar
+from src import market_calendar
 
 
 def statistics_csv_name(trading_date):

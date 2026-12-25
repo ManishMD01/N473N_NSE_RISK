@@ -7,13 +7,11 @@ import logging
 import sys
 from pathlib import Path
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_DIR))
 
 import config
-import fetcher
-import market_calendar
-import storage
+from src import fetcher, market_calendar, storage
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nse_airflow")
@@ -69,7 +67,7 @@ def compute_statistics():
         logger.info("STATISTICS_ENABLED is False; skipping statistics")
         return
     try:
-        import statistics as stats_module
+        from src import statistics as stats_module
     except Exception as exc:
         raise RuntimeError(f"Cannot import statistics module: {exc}")
     today = market_calendar.now_ist().date()
@@ -84,7 +82,7 @@ def compute_fundamentals():
         logger.info("FUNDAMENTALS_ENABLED is False; skipping fundamentals")
         return
     try:
-        import fundamentals
+        from src import fundamentals
     except Exception as exc:
         raise RuntimeError(f"Cannot import fundamentals module: {exc}")
     today = market_calendar.now_ist().date()
@@ -99,11 +97,11 @@ def compute_market_depth():
         logger.info("MARKET_DEPTH_ENABLED is False; skipping market depth")
         return
     try:
-        import nse_quote
+        from src import nse_quote
     except Exception as exc:
         raise RuntimeError(f"Cannot import nse_quote module: {exc}")
     try:
-        import db
+        from src import db
     except Exception as exc:
         raise RuntimeError(f"Cannot import db module: {exc}")
     today = market_calendar.now_ist().date()
@@ -136,7 +134,7 @@ def upload_day_to_gdrive(trading_date=None):
         logger.info("GDRIVE_ENABLED is False; skipping Drive upload")
         return
     try:
-        import gdrive
+        from src import gdrive
     except Exception as exc:
         raise RuntimeError(f"Cannot import gdrive module: {exc}")
     today = trading_date or market_calendar.now_ist().date()

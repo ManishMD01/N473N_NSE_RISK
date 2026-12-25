@@ -6,9 +6,7 @@ import threading
 from logging.handlers import RotatingFileHandler
 
 import config
-import fetcher
-import market_calendar
-import storage
+from src import fetcher, market_calendar, storage
 
 
 def setup_logging():

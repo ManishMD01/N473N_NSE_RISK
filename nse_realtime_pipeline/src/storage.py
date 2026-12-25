@@ -5,7 +5,7 @@ from datetime import datetime
 import pandas as pd
 
 import config
-import market_calendar
+from src import market_calendar
 
 
 def _build_row(symbol, frame, bar_timestamp, ingested_at, logger):

@@ -7,7 +7,7 @@ _candidates = [
 ]
 _PROJECT_DIR = None
 for _cand in _candidates:
-    if (_cand / "airflow_runner.py").exists():
+    if (_cand / "src" / "airflow_runner.py").exists():
         _PROJECT_DIR = _cand
         break
 if _PROJECT_DIR is None:
@@ -18,7 +18,7 @@ import pendulum
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
-from airflow_runner import upload_day_to_gdrive
+from src.airflow_runner import upload_day_to_gdrive
 
 with DAG(
     dag_id="nse_gdrive_upload",
