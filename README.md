@@ -50,12 +50,9 @@ is required.
 
 ```bash
 cd nse_realtime_pipeline
-curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
-export PATH="$HOME/.local/bin:$PATH"
-uv python install 3.11
-uv venv --python 3.11 venv
+python3 -m venv venv
 source venv/bin/activate
-uv pip install -r requirements.txt
+pip install -r requirements.txt
 ```
 
 ## Run
@@ -69,7 +66,7 @@ an alternative for smoke tests / one-off runs — do not run both at the same ti
 ```bash
 cd nse_realtime_pipeline
 source venv/bin/activate
-export AIRFLOW_HOME="$PWD/Airflow"
+export AIRFLOW_HOME="$PWD/venv/Airflow"
 ./setup.sh                         # installs deps, copies DAGs, initializes DuckDB & local SQLite metadata
 airflow standalone
 ```
