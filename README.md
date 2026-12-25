@@ -53,8 +53,8 @@ cd nse_realtime_pipeline
 curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
 export PATH="$HOME/.local/bin:$PATH"
 uv python install 3.11
-uv venv --python 3.11 .venv
-source .venv/bin/activate
+uv venv --python 3.11 venv
+source venv/bin/activate
 uv pip install -r requirements.txt
 ```
 
@@ -68,9 +68,9 @@ an alternative for smoke tests / one-off runs — do not run both at the same ti
 
 ```bash
 cd nse_realtime_pipeline
-source .venv/bin/activate
+source venv/bin/activate
 export AIRFLOW_HOME="$PWD/Airflow"
-./setup.sh                         # installs deps, copies DAGs, initializes DuckDB & MySQL metadata store
+./setup.sh                         # installs deps, copies DAGs, initializes DuckDB & local SQLite metadata
 airflow standalone
 ```
 
@@ -98,13 +98,13 @@ needed when using Airflow.
 ### Airflow metadata database vs pipeline data store
 
 **Do not use DuckDB as Airflow's metadata store.** Airflow officially supports only
-PostgreSQL or MySQL (SQLite for testing) for its metadata database (`sql_alchemy_conn`).
+PostgreSQL or MySQL for production metadata, or SQLite for local/single-machine use (`sql_alchemy_conn`).
 DuckDB is an embedded analytical database and cannot handle Airflow's concurrent
 metadata writes from the scheduler, webserver, and workers.
 
 | Purpose | Database | Configuration |
 |---------|----------|---------------|
-| Airflow metadata (DAGs, tasks, connections, variables) | PostgreSQL or MySQL | `sql_alchemy_conn` in `airflow.cfg` |
+| Airflow metadata (DAGs, tasks, connections, variables) | SQLite by default; PostgreSQL or MySQL for production | `sql_alchemy_conn` in `airflow.cfg` |
 | Pipeline data (OHLCV, market depth, fundamentals, stats) | DuckDB (`data/nse.duckdb`) | Accessed directly via `db.py` |
 
 For MySQL:
@@ -126,10 +126,10 @@ sql_alchemy_conn = postgresql+psycopg2://airflow:airflow@localhost:5432/airflow
 Then run `airflow db migrate` to create the Airflow metadata schema. This is
 completely separate from our `data/nse.duckdb` pipeline data store.
 
-Use `./setup.sh` to set up MySQL automatically (installs MySQL server if missing,
-creates the `airflow` database/user, configures `airflow.cfg`, and runs
-`airflow db migrate`). Pass the MySQL root password as the second argument
-(default: `root`): `./setup.sh /path/to/old/data rootpw`.
+`./setup.sh` initializes Airflow's default local SQLite metadata database and runs
+`airflow db migrate`; it does not require administrator access. For a multi-user or production Airflow
+deployment, configure PostgreSQL or MySQL manually using one of the connection
+examples above before running the scheduler and workers.
 
 ### Manual (alternative, not recommended for production)
 

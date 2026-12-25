@@ -1,4 +1,5 @@
 apache-airflow==2.10.0
+apache-airflow==2.10.0
 pendulum==3.0.0
 google-api-python-client==2.103.0
 google-auth==2.33.0
