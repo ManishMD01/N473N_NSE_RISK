@@ -27,6 +27,10 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 PY_VERSION=$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
 echo "Python $PY_VERSION detected"
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+    echo "ERROR: Python 3.11 or newer is required. Install Python 3.11+ and recreate .venv with it." >&2
+    exit 1
+fi
 
 # 2. Virtual environment
 if [ ! -d ".venv" ]; then

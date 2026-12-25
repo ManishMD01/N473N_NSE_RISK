@@ -43,16 +43,17 @@ is required.
 
 ## Requirements
 
-- Python 3.10+
+- Python 3.11+
 - `yfinance`, `pandas`, `pyarrow`, `pytz`, and `requests` (see `requirements.txt`)
 
 ## Setup
 
 ```bash
 cd nse_realtime_pipeline
-python3 -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
 ## Run
