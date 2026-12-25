@@ -177,6 +177,6 @@ PYTHONPATH="$PROJECT_DIR" python -c "import config; from src import fetcher, sto
 PYTHONPATH="$PROJECT_DIR" python -c "from src import db; db.ensure_table(); db.ensure_fundamentals_table(); db.ensure_market_depth_table(); print('DuckDB schema ready (ohlcv, stock_fundamentals, market_depth)'); print('DuckDB rows:', db.row_count())"
 
 echo "=== Setup complete ==="
-echo "Metadata backend: $(grep -A1 '^\[database\]' "$AIRFLOW_CFG" | grep sql_alchemy_conn | cut -d= -f2 | xargs)"
+echo "Metadata DB: $(grep '^sql_alchemy_conn' "$AIRFLOW_CFG" | head -1 | cut -d= -f2- | xargs)"
 echo "Run: source $VENV_DIR/bin/activate && AIRFLOW_HOME=\"$AIRFLOW_HOME\" airflow standalone"
 echo "DAGs are in $AIRFLOW_HOME/dags/"
