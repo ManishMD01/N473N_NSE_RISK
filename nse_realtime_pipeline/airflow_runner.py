@@ -17,6 +17,8 @@ import storage
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("nse_airflow")
+
+
 def run_intraday_cycle():
     now = market_calendar.now_ist()
     if not market_calendar.is_market_open(now):
@@ -62,7 +64,37 @@ def run_eod_compact():
     logger.info("Compaction complete for %s", today.isoformat())
 
 
-def upload_day_to_gdrive():
+def compute_statistics():
+    if not config.STATISTICS_ENABLED:
+        logger.info("STATISTICS_ENABLED is False; skipping statistics")
+        return
+    try:
+        import statistics as stats_module
+    except Exception as exc:
+        raise RuntimeError(f"Cannot import statistics module: {exc}")
+    today = market_calendar.now_ist().date()
+    ok = stats_module.compute_daily_statistics(today, logger)
+    if not ok:
+        raise RuntimeError(f"Statistics computation failed for {today.isoformat()}")
+    logger.info("Statistics complete for %s", today.isoformat())
+
+
+def compute_fundamentals():
+    if not config.FUNDAMENTALS_ENABLED:
+        logger.info("FUNDAMENTALS_ENABLED is False; skipping fundamentals")
+        return
+    try:
+        import fundamentals
+    except Exception as exc:
+        raise RuntimeError(f"Cannot import fundamentals module: {exc}")
+    today = market_calendar.now_ist().date()
+    ok = fundamentals.compute_and_store_fundamentals(config.SYMBOLS, today, logger)
+    if not ok:
+        raise RuntimeError(f"Fundamentals computation failed for {today.isoformat()}")
+    logger.info("Fundamentals complete for %s", today.isoformat())
+
+
+def upload_day_to_gdrive(trading_date=None):
     if not config.GDRIVE_ENABLED:
         logger.info("GDRIVE_ENABLED is False; skipping Drive upload")
         return
@@ -70,7 +102,7 @@ def upload_day_to_gdrive():
         import gdrive
     except Exception as exc:
         raise RuntimeError(f"Cannot import gdrive module: {exc}")
-    today = market_calendar.now_ist().date()
+    today = trading_date or market_calendar.now_ist().date()
     uploaded = gdrive.upload_day(today)
     if not uploaded:
         logger.warning("No files uploaded to Drive for %s", today.isoformat())

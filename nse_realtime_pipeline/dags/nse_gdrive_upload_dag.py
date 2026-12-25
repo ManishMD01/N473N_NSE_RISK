@@ -1,0 +1,26 @@
+import sys
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_DIR))
+
+import pendulum
+from airflow import DAG
+from airflow.operators.python import PythonOperator
+
+from airflow_runner import upload_day_to_gdrive
+
+with DAG(
+    dag_id="nse_gdrive_upload",
+    description="Upload the day's generated CSV/Parquet/DuckDB files to Google Drive (independent backup job)",
+    schedule="0 16 * * 1-5",
+    start_date=pendulum.datetime(2026, 1, 1, tz="Asia/Kolkata"),
+    catchup=False,
+    max_active_runs=1,
+    default_args={"retries": 3, "retry_delay": pendulum.duration(minutes=5)},
+    tags=["nse", "backup", "drive"],
+) as dag:
+    upload = PythonOperator(
+        task_id="upload_to_drive",
+        python_callable=upload_day_to_gdrive,
+    )

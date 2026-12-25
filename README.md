@@ -21,6 +21,15 @@ is required.
 - Compacts and deduplicates each day's combined CSV into a Snappy-compressed
   combined Parquet file (`data/YYYY-MM-DD/NSE_Stock_Data_DDMMYYYY.parquet`) after
   15:30 IST, using `drop_duplicates(keep="last")` and chronological sorting.
+- Computes daily per-symbol statistics from the 1-minute bars when
+  `STATISTICS_ENABLED=True` (`data/YYYY-MM-DD/NSE_Stock_Statistics_DDMMYYYY.csv`
+  and `.parquet`): daily open/high/low/close, total volume, VWAP, percent change,
+  and bar count.
+- Fetches fundamental/company data per symbol when `FUNDAMENTALS_ENABLED=True`
+  (`data/YYYY-MM-DD/NSE_Stock_Fundamentals_DDMMYYYY.csv` and `.parquet`, and the
+  `stock_fundamentals` DuckDB table): PE ratio, market cap, sector/industry,
+  company description, financials (yearly + quarterly), shareholding pattern, and
+  more (see table below).
 - When `REMOVE_LEGACY_FILES=True` (default), existing per-symbol CSVs are migrated
   into the combined CSV on first write/compaction and then removed, along with any
   per-symbol Parquet files, so the system holds one combined CSV + one combined
@@ -81,6 +90,14 @@ Storage behavior is controlled in `config.py`:
 | `REMOVE_LEGACY_FILES` | `True` | Migrate existing per-symbol CSVs into the combined file and remove them plus any per-symbol Parquet files |
 | `DB_ENABLED` | `True` | Also upsert each written bar into a DuckDB database (`data/nse.duckdb`, table `ohlcv`) for SQL analytics |
 | `DB_FILE_NAME` | `"nse.duckdb"` | Filename of the DuckDB database under `data/` |
+| `STATISTICS_ENABLED` | `True` | Compute daily per-symbol statistics from 1-minute bars after compaction |
+| `statistics_csv_name(trading_date)` | `NSE_Stock_Statistics_DDMMYYYY.csv` | Function returning the statistics CSV filename |
+| `statistics_parquet_name(trading_date)` | `NSE_Stock_Statistics_DDMMYYYY.parquet` | Function returning the statistics Parquet filename |
+| `FUNDAMENTALS_ENABLED` | `True` | Fetch fundamental/company data per symbol after market close |
+| `FUNDAMENTALS_FILE_NAME` | `"NSE_Stock_Fundamentals"` | Base name for fundamentals CSV/Parquet files |
+| `FUNDAMENTALS_DB_TABLE` | `"stock_fundamentals"` | DuckDB table name for fundamentals |
+| `fundamentals_csv_name(trading_date)` | `NSE_Stock_Fundamentals_DDMMYYYY.csv` | Function returning the fundamentals CSV filename |
+| `fundamentals_parquet_name(trading_date)` | `NSE_Stock_Fundamentals_DDMMYYYY.parquet` | Function returning the fundamentals Parquet filename |
 | `GDRIVE_ENABLED` | `False` | Upload the day's CSV/Parquet/DuckDB to Google Drive after compaction |
 | `GDRIVE_FOLDER_ID` | `None` | Target Google Drive folder ID |
 | `GDRIVE_CREDENTIALS_FILE` | `None` | Path to a Google service-account JSON key file |
@@ -94,6 +111,10 @@ data/
   2026-12-24/
     NSE_Stock_Data_24122026.csv
     NSE_Stock_Data_24122026.parquet
+    NSE_Stock_Statistics_24122026.csv
+    NSE_Stock_Statistics_24122026.parquet
+    NSE_Stock_Fundamentals_24122026.csv
+    NSE_Stock_Fundamentals_24122026.parquet
   nse.duckdb
   .compacted/
     2026-12-24.done
@@ -130,6 +151,63 @@ CSV columns:
 Parquet files use the same columns and schema, with `timestamp` stored as an
 IST-aware timestamp.
 
+Statistics columns (`NSE_Stock_Statistics_DDMMYYYY.csv/parquet`):
+
+| Column | Description |
+| --- | --- |
+| `symbol` | NSE symbol with `.NS` suffix |
+| `date` | Trading date (ISO 8601) |
+| `open` | First bar's open of the day |
+| `high` | Maximum high across all 1-minute bars |
+| `low` | Minimum low across all 1-minute bars |
+| `close` | Last bar's close of the day |
+| `volume` | Sum of all 1-minute volumes |
+| `vwap` | Volume-weighted average price |
+| `pct_change` | Percent change from first open to last close |
+| `bars_count` | Number of 1-minute bars for the symbol |
+
+Fundamentals columns (`NSE_Stock_Fundamentals_DDMMYYYY.csv/parquet`, DuckDB table
+`stock_fundamentals`):
+
+| Column | Description |
+| --- | --- |
+| `report_date` | Date the fundamentals were reported/fetched (ISO 8601) |
+| `symbol` | NSE symbol with `.NS` suffix |
+| `company_name` | Company long name |
+| `sector` | GICS sector |
+| `industry` | GICS industry |
+| `about_company` | Long business summary / About company |
+| `website` | Company website URL |
+| `exchange` | Exchange (e.g. NSE) |
+| `currency` | Currency (e.g. INR) |
+| `market_cap` | Market capitalization |
+| `pe_ratio` | Trailing P/E ratio |
+| `forward_pe` | Forward P/E ratio |
+| `pb_ratio` | Price-to-book ratio |
+| `dividend_yield` | Dividend yield |
+| `eps` | Trailing EPS |
+| `forward_eps` | Forward EPS |
+| `book_value` | Book value per share |
+| `roe` | Return on equity |
+| `roa` | Return on assets |
+| `debt_to_equity` | Debt-to-equity ratio |
+| `current_ratio` | Current ratio |
+| `quick_ratio` | Quick ratio |
+| `gross_margin` | Gross margin |
+| `operating_margin` | Operating margin |
+| `profit_margin` | Profit margin |
+| `revenue_growth` | Revenue growth |
+| `earnings_growth` | Earnings growth |
+| `shares_outstanding` | Shares outstanding |
+| `float_shares` | Float shares |
+| `held_by_insiders` | % held by insiders |
+| `held_by_institutions` | % held by institutions |
+| `financials_yearly` | Yearly financials (serialized) |
+| `financials_quarterly` | Quarterly financials (serialized) |
+| `major_holders` | Major holders (serialized) |
+| `institutional_holders` | Institutional holders (serialized) |
+| `fetched_at_ist` | When fundamentals were fetched (IST) |
+
 ## Behavior Details
 
 - Outside market hours the loop makes no routine network requests and wakes once
@@ -162,8 +240,14 @@ For failure visibility in the Airflow UI, two DAGs are provided in `dags/`:
   market hours; fetches and stores the latest completed bar. Raises on failure.
 - `nse_eod_compact` — runs at 15:31 IST, Mon–Fri; first fetches the completed
   15:29 bar (allow_partial), then compacts the day's CSV into Parquet, then
-  uploads the generated files to Google Drive (if `GDRIVE_ENABLED=True`). Raises
-  on failure.
+  computes daily per-symbol statistics, then computes fundamentals per symbol.
+  Raises on failure.
+- `nse_gdrive_upload` — runs at 16:00 IST, Mon–Fri as a **separate, independent
+  DAG**; uploads the day's generated CSV/Parquet/DuckDB files to Google Drive.
+  It does not depend on the EOD DAG, so if the data-collection machine crashes or
+  loses connectivity, this backup job can still run (on the same or a different
+  worker) to upload whatever files exist. Supports manual triggers with a
+  `trading_date` conf for backfilling missed days.
 
 Install Airflow separately (heavy dependency):
 
@@ -194,9 +278,9 @@ Set these in `config.py` before enabling Drive uploads:
 
 Create a service account in Google Cloud Console, download its JSON key, and share
 the target Drive folder with the service account email (Editor role). Drive upload
-is the last task of `nse_eod_compact`, so only final generated files go to Drive.
-Uploads are idempotent: re-running re-uploads/updates same-name files rather than
-duplicating them.
+runs in the independent `nse_gdrive_upload` DAG at 16:00 IST, so it can back up
+files even if the data-collection machine is down. Uploads are idempotent:
+re-running re-uploads/updates same-name files rather than duplicating them.
 
 ## Setup and Migration
 

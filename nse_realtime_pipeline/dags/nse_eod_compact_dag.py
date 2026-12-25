@@ -8,11 +8,16 @@ import pendulum
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
-from airflow_runner import run_eod_compact, run_final_fetch, upload_day_to_gdrive
+from airflow_runner import (
+    compute_fundamentals,
+    compute_statistics,
+    run_eod_compact,
+    run_final_fetch,
+)
 
 with DAG(
     dag_id="nse_eod_compact",
-    description="Final fetch of the 15:29 bar, then compact the day's CSV into Parquet",
+    description="Final fetch of the 15:29 bar, then compact, compute statistics, and compute fundamentals",
     schedule="31 15 * * 1-5",
     start_date=pendulum.datetime(2026, 1, 1, tz="Asia/Kolkata"),
     catchup=False,
@@ -28,8 +33,12 @@ with DAG(
         task_id="compact_today",
         python_callable=run_eod_compact,
     )
-    upload = PythonOperator(
-        task_id="upload_to_drive",
-        python_callable=upload_day_to_gdrive,
+    statistics = PythonOperator(
+        task_id="compute_statistics",
+        python_callable=compute_statistics,
     )
-    final_fetch >> compact >> upload
+    fundamentals = PythonOperator(
+        task_id="compute_fundamentals",
+        python_callable=compute_fundamentals,
+    )
+    final_fetch >> compact >> statistics >> fundamentals

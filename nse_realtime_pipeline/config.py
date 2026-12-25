@@ -64,6 +64,25 @@ GDRIVE_ENABLED = False
 GDRIVE_FOLDER_ID = None
 GDRIVE_CREDENTIALS_FILE = None
 
+STATISTICS_ENABLED = True
+STATISTICS_FILE_NAME = "NSE_Stock_Statistics"
+
+def statistics_csv_name(trading_date):
+    return f"{STATISTICS_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.csv"
+
+def statistics_parquet_name(trading_date):
+    return f"{STATISTICS_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.parquet"
+
+FUNDAMENTALS_ENABLED = True
+FUNDAMENTALS_FILE_NAME = "NSE_Stock_Fundamentals"
+FUNDAMENTALS_DB_TABLE = "stock_fundamentals"
+
+def fundamentals_csv_name(trading_date):
+    return f"{FUNDAMENTALS_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.csv"
+
+def fundamentals_parquet_name(trading_date):
+    return f"{FUNDAMENTALS_FILE_NAME}_{trading_date.strftime('%d%m%Y')}.parquet"
+
 PARQUET_COMPRESSION = "snappy"
 
 LOG_FILE = LOG_DIR / "pipeline.log"

@@ -49,7 +49,7 @@ fi
 
 # 6. Verify
 python3 -c "import config, fetcher, storage, market_calendar, main, db; print('Import OK')"
-python3 -c "import db; print('DuckDB rows:', db.row_count())"
+python3 -c "import db; db.ensure_table(); db.ensure_fundamentals_table(); print('DuckDB schema ready (ohlcv, stock_fundamentals)'); print('DuckDB rows:', db.row_count())"
 
 echo "=== Setup complete ==="
 echo "Run: source .venv/bin/activate && python main.py --test-once"
