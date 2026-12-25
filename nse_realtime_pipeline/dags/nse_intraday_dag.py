@@ -19,7 +19,7 @@ sys.path.insert(0, str(_PROJECT_DIR))
 
 import pendulum
 from airflow import DAG
-from airflow.operators.python import PythonOperator
+from airflow.providers.standard.operators.python import PythonOperator
 
 from src.airflow_runner import run_intraday_cycle
 
