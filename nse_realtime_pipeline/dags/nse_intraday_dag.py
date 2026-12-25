@@ -1,12 +1,14 @@
-import sys  # noqa: I001
-sys.path.insert(0, '/home/ee_2018_mrdhodare/Git/N473N_NSE_RISK/nse_realtime_pipeline')
+import sys
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_DIR))
+
 import pendulum
 from airflow import DAG
 from airflow.operators.python import PythonOperator
 
 from airflow_runner import run_intraday_cycle
-
-PROJECT_DIR = "/home/ee_2018_mrdhodare/Git/N473N_NSE_RISK/nse_realtime_pipeline"
 
 with DAG(
     dag_id="nse_intraday",

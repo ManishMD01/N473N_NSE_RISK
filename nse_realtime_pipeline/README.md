@@ -45,6 +45,8 @@ pip install -r requirements.txt
 
 ## Run
 
+For standalone operation without Airflow (Airflow is the recommended execution path):
+
 Normal operation (market hours only, automatic end-of-day compaction):
 
 ```bash
@@ -73,12 +75,15 @@ Storage behavior is controlled in `config.py`:
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `COMBINED_FILES` | `True` | Write one daily `combined.csv` for all symbols instead of one CSV per symbol |
-| `COMBINED_CSV_NAME` | `"combined.csv"` | Filename of the combined daily CSV |
-| `COMBINED_PARQUET_NAME` | `"combined.parquet"` | Filename of the combined daily Parquet compaction output |
+| `COMBINED_FILES` | `True` | Write one daily combined CSV for all symbols instead of one CSV per symbol |
+| `combined_csv_name(trading_date)` | `NSE_Stock_Data_DDMMYYYY.csv` | Function returning the combined daily CSV filename |
+| `combined_parquet_name(trading_date)` | `NSE_Stock_Data_DDMMYYYY.parquet` | Function returning the combined daily Parquet filename |
 | `REMOVE_LEGACY_FILES` | `True` | Migrate existing per-symbol CSVs into the combined file and remove them plus any per-symbol Parquet files |
 | `DB_ENABLED` | `True` | Also upsert each written bar into a DuckDB database (`data/nse.duckdb`, table `ohlcv`) for SQL analytics |
 | `DB_FILE_NAME` | `"nse.duckdb"` | Filename of the DuckDB database under `data/` |
+| `GDRIVE_ENABLED` | `False` | Upload the day's CSV/Parquet/DuckDB to Google Drive after compaction |
+| `GDRIVE_FOLDER_ID` | `None` | Target Google Drive folder ID |
+| `GDRIVE_CREDENTIALS_FILE` | `None` | Path to a Google service-account JSON key file |
 
 ## Data Layout
 
@@ -149,14 +154,15 @@ IST-aware timestamp.
   place to change it; any NSE `.NS` symbols can be used, including a full
   Nifty 50 list, without changing the fetching or storage code.
 
-## Apache Airflow (optional)
+## Apache Airflow (recommended execution path)
 
 For failure visibility in the Airflow UI, two DAGs are provided in `dags/`:
 
 - `nse_intraday` — runs every minute 09:00–15:59 IST, Mon–Fri; skips outside
   market hours; fetches and stores the latest completed bar. Raises on failure.
 - `nse_eod_compact` — runs at 15:31 IST, Mon–Fri; first fetches the completed
-  15:29 bar (allow_partial), then compacts the day's CSV into Parquet. Raises
+  15:29 bar (allow_partial), then compacts the day's CSV into Parquet, then
+  uploads the generated files to Google Drive (if `GDRIVE_ENABLED=True`). Raises
   on failure.
 
 Install Airflow separately (heavy dependency):
@@ -171,9 +177,26 @@ airflow standalone
 
 Set `PYTHONPATH` to the project directory so the DAGs can import `airflow_runner`.
 The DAGs reuse the same `config.py` / storage code and cover the full flow
-(intraday polling + final 15:29 fetch + compaction), so the long-running
-`python main.py` service is not needed when using Airflow. Do not run both
-at the same time.
+(intraday polling + final 15:29 fetch + compaction + Drive upload), so the
+long-running `python main.py` service is not needed when using Airflow. Do not
+run both at the same time (storage deduplication makes reruns safe, but
+concurrent writers cause races).
+
+### Google Drive backup setup
+
+Set these in `config.py` before enabling Drive uploads:
+
+| Setting | Example |
+| --- | --- |
+| `GDRIVE_ENABLED` | `True` |
+| `GDRIVE_FOLDER_ID` | `"1AbC_...xyz"` (the folder ID from the Drive URL) |
+| `GDRIVE_CREDENTIALS_FILE` | `"/path/to/service-account-key.json"` |
+
+Create a service account in Google Cloud Console, download its JSON key, and share
+the target Drive folder with the service account email (Editor role). Drive upload
+is the last task of `nse_eod_compact`, so only final generated files go to Drive.
+Uploads are idempotent: re-running re-uploads/updates same-name files rather than
+duplicating them.
 
 ## Setup and Migration
 

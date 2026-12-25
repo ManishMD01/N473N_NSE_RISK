@@ -6,7 +6,6 @@ from googleapiclient.http import MediaFileUpload
 
 import config
 
-
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
 
