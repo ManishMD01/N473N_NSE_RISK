@@ -133,6 +133,7 @@ fi
 
 # 11. Initialize Airflow config
 export AIRFLOW_HOME
+export AIRFLOW_CFG="$AIRFLOW_HOME/airflow.cfg"
 airflow config init 2>/dev/null || true
 
 # 12. Configure sql_alchemy_conn to MySQL
