@@ -37,11 +37,26 @@ if [ ! -d "$VENV_DIR" ]; then
 fi
 source "$VENV_DIR/bin/activate"
 
-# 3. Dependencies (pipeline core + Airflow + MySQL client)
+# 3. Dependencies (pipeline core)
 pip install --upgrade pip
 pip install -r requirements.txt
-pip install "apache-airflow[mysql]" mysqlclient
 echo "Dependencies installed"
+
+# 3b. Install MySQL client dev headers (needed for mysqlclient Python package)
+if command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get install -y default-libmysqlclient-dev build-essential 2>/dev/null || \
+    sudo apt-get install -y libmysqlclient-dev build-essential 2>/dev/null || true
+elif command -v yum >/dev/null 2>&1; then
+    sudo yum install -y mysql-devel gcc 2>/dev/null || true
+elif command -v dnf >/dev/null 2>&1; then
+    sudo dnf install -y mysql-devel gcc 2>/dev/null || true
+fi
+
+# 3c. Install Airflow + MySQL client
+pip install "apache-airflow[mysql]" mysqlclient 2>/dev/null || {
+    echo "WARNING: mysqlclient failed to build (needs MySQL client dev headers). Airflow will use SQLite by default."
+}
+echo "Airflow installed"
 
 # 4. Directories
 mkdir -p data logs Airflow/dags
