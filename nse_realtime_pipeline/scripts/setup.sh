@@ -15,7 +15,7 @@ MYSQL_ROOT_PW="${2:-root}"
 MYSQL_USER="airflow"
 MYSQL_DB="airflow"
 MYSQL_PW="airflow"
-AIRFLOW_HOME="${AIRFLOW_HOME:-$PROJECT_DIR/Airflow}"
+AIRFLOW_HOME="${AIRFLOW_HOME:-$VENV_DIR/Airflow}"
 AIRFLOW_CFG="$AIRFLOW_HOME/airflow.cfg"
 VENV_DIR="${VENV_DIR:-$PROJECT_DIR/.venv}"
 
@@ -60,12 +60,12 @@ echo "Airflow installed"
 
 # 4. Directories
 mkdir -p data logs Airflow/dags
-echo "Created data/, logs/, Airflow/dags/"
+echo "Created data/, logs/, $AIRFLOW_HOME/dags/"
 
 # 5. Copy DAGs into Airflow/dags
-cp dags/*.py Airflow/dags/
-cp src/airflow_runner.py Airflow/dags/ 2>/dev/null || true
-echo "Copied DAGs to Airflow/dags/"
+cp dags/*.py "$AIRFLOW_HOME/dags/"
+cp src/airflow_runner.py "$AIRFLOW_HOME/dags/" 2>/dev/null || true
+echo "Copied DAGs to $AIRFLOW_HOME/dags/"
 
 # 6. Migrate data if source provided
 SOURCE="${1:-}"
@@ -164,4 +164,4 @@ PYTHONPATH="$PROJECT_DIR" python -c "from src import db; db.ensure_table(); db.e
 
 echo "=== Setup complete ==="
 echo "Run: source $VENV_DIR/bin/activate && AIRFLOW_HOME=\"$AIRFLOW_HOME\" airflow standalone"
-echo "DAGs are in $PROJECT_DIR/Airflow/dags/"
+echo "DAGs are in $AIRFLOW_HOME/dags/"
