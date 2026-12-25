@@ -4,6 +4,7 @@ from pathlib import Path
 _candidates = [
     Path(__file__).resolve().parent.parent,
     Path(__file__).resolve().parent.parent.parent,
+    Path(__file__).resolve().parent.parent.parent.parent,
 ]
 _PROJECT_DIR = None
 for _cand in _candidates:

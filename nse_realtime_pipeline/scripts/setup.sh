@@ -64,7 +64,6 @@ echo "Created data/, logs/, $AIRFLOW_HOME/dags/"
 
 # 5. Copy DAGs into Airflow/dags
 cp dags/*.py "$AIRFLOW_HOME/dags/"
-cp src/airflow_runner.py "$AIRFLOW_HOME/dags/" 2>/dev/null || true
 echo "Copied DAGs to $AIRFLOW_HOME/dags/"
 
 # 6. Migrate data if source provided
