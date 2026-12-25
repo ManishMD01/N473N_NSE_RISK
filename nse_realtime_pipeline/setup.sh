@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # Setup script for NSE real-time pipeline on a new system.
 # Usage:
-#   ./setup.sh [SOURCE_DATA_DIR]
+#   ./setup.sh [SOURCE_DATA_DIR] [MYSQL_ROOT_PASSWORD]
 # If SOURCE_DATA_DIR is given, its contents (CSVs, Parquets, .compacted, nse.duckdb)
 # are copied into ./data without overwriting existing files.
+# If MYSQL_ROOT_PASSWORD is given, it is used to configure MySQL (default: root).
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
+
+MYSQL_ROOT_PW="${2:-root}"
+MYSQL_USER="airflow"
+MYSQL_DB="airflow"
+MYSQL_PW="airflow"
+AIRFLOW_HOME="${AIRFLOW_HOME:-$PROJECT_DIR/Airflow}"
+AIRFLOW_CFG="$AIRFLOW_HOME/airflow.cfg"
 
 echo "=== NSE real-time pipeline setup ==="
 echo "Project: $PROJECT_DIR"
@@ -27,9 +35,10 @@ if [ ! -d ".venv" ]; then
 fi
 source .venv/bin/activate
 
-# 3. Dependencies (pipeline core)
+# 3. Dependencies (pipeline core + Airflow + MySQL client)
 pip install --upgrade pip
 pip install -r requirements.txt
+pip install "apache-airflow[mysql]" mysqlclient
 echo "Dependencies installed"
 
 # 4. Directories
@@ -52,10 +61,89 @@ if [ -n "$SOURCE" ]; then
     python3 migrate_data.py --source "$SOURCE" --target "$PROJECT_DIR/data"
 fi
 
-# 7. Verify
+# 7. Install MySQL server if not present
+if ! command -v mysqld >/dev/null 2>&1 && ! command -v mysql >/dev/null 2>&1; then
+    echo "Installing MySQL server..."
+    if command -v apt-get >/dev/null 2>&1; then
+        sudo apt-get update -y
+        sudo apt-get install -y mysql-server
+    elif command -v yum >/dev/null 2>&1; then
+        sudo yum install -y mysql-server
+    elif command -v dnf >/dev/null 2>&1; then
+        sudo dnf install -y mysql-server
+    else
+        echo "WARNING: No supported package manager found. Please install MySQL manually." >&2
+    fi
+else
+    echo "MySQL server already installed"
+fi
+
+# 8. Start and enable MySQL service
+echo "Starting MySQL service..."
+sudo service mysql start 2>/dev/null || sudo systemctl start mysql 2>/dev/null || true
+sleep 3
+
+for i in $(seq 1 30); do
+    if mysqladmin ping --silent 2>/dev/null; then
+        echo "MySQL is ready"
+        break
+    fi
+    echo "Waiting for MySQL... ($i/30)"
+    sleep 2
+done
+
+if ! mysqladmin ping --silent 2>/dev/null; then
+    echo "WARNING: MySQL did not become ready. Start it manually and re-run setup." >&2
+fi
+
+# 9. Set root password if not already set
+if ! mysql -uroot -e "SELECT 1" >/dev/null 2>&1; then
+    echo "Setting MySQL root password..."
+    mysql -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$MYSQL_ROOT_PW'; FLUSH PRIVILEGES;" 2>/dev/null || \
+    mysql -uroot -e "SET PASSWORD FOR 'root'@'localhost' = PASSWORD('$MYSQL_ROOT_PW'); FLUSH PRIVILEGES;" 2>/dev/null || true
+fi
+
+# 10. Create airflow database and user
+if mysqladmin ping --silent 2>/dev/null; then
+    echo "Creating MySQL database '$MYSQL_DB' and user '$MYSQL_USER'..."
+    mysql -uroot -p"$MYSQL_ROOT_PW" -e "
+CREATE DATABASE IF NOT EXISTS \`$MYSQL_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS '$MYSQL_USER'@'%' IDENTIFIED BY '$MYSQL_PW';
+GRANT ALL PRIVILEGES ON \`$MYSQL_DB\`.* TO '$MYSQL_USER'@'%';
+FLUSH PRIVILEGES;
+" 2>/dev/null || echo "WARNING: Could not configure MySQL. Run manually."
+fi
+
+# 11. Initialize Airflow config
+export AIRFLOW_HOME
+airflow config init 2>/dev/null || true
+
+# 12. Configure sql_alchemy_conn to MySQL
+if [ -f "$AIRFLOW_CFG" ]; then
+    python3 - <<'PY'
+import configparser
+from pathlib import Path
+import os
+cfg_path = Path(os.environ["AIRFLOW_CFG"])
+cfg = configparser.ConfigParser()
+cfg.read(cfg_path)
+cfg["database"]["sql_alchemy_conn"] = "mysql+mysqldb://airflow:airflow@localhost:3306/airflow"
+with cfg_path.open("w") as fh:
+    cfg.write(fh)
+print(f"Set sql_alchemy_conn to MySQL in {cfg_path}")
+PY
+else
+    echo "WARNING: airflow.cfg not found at $AIRFLOW_CFG. Run 'airflow config init' then set [database] sql_alchemy_conn."
+fi
+
+# 13. Initialize Airflow metadata DB
+echo "Initializing Airflow metadata database (may take a minute)..."
+airflow db migrate 2>/dev/null || echo "WARNING: airflow db migrate failed. Run manually after MySQL is ready."
+
+# 14. Verify DuckDB schema
 python3 -c "import config, fetcher, storage, market_calendar, main, db; print('Import OK')"
 python3 -c "import db; db.ensure_table(); db.ensure_fundamentals_table(); db.ensure_market_depth_table(); print('DuckDB schema ready (ohlcv, stock_fundamentals, market_depth)'); print('DuckDB rows:', db.row_count())"
 
 echo "=== Setup complete ==="
-echo "Airflow (recommended): export AIRFLOW_HOME=\"$PROJECT_DIR/Airflow\" && airflow db migrate && airflow standalone"
-echo "Manual (alternative): source .venv/bin/activate && python main.py --test-once"
+echo "Run: source .venv/bin/activate && airflow standalone"
+echo "DAGs are in $PROJECT_DIR/Airflow/dags/"

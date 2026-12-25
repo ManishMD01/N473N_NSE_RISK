@@ -125,8 +125,10 @@ sql_alchemy_conn = postgresql+psycopg2://airflow:airflow@localhost:5432/airflow
 Then run `airflow db migrate` to create the Airflow metadata schema. This is
 completely separate from our `data/nse.duckdb` pipeline data store.
 
-Use `./setup_airflow_mysql.sh` to set up MySQL automatically (creates the `airflow`
-database/user, configures `airflow.cfg`, and runs `airflow db migrate`).
+Use `./setup.sh` to set up MySQL automatically (installs MySQL server if missing,
+creates the `airflow` database/user, configures `airflow.cfg`, and runs
+`airflow db migrate`). Pass the MySQL root password as the second argument
+(default: `root`): `./setup.sh /path/to/old/data rootpw`.
 
 ### Manual (alternative, not recommended for production)
 
