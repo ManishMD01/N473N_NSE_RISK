@@ -21,23 +21,33 @@ echo "=== NSE real-time pipeline setup ==="
 echo "Project: $PROJECT_DIR"
 
 # 1. Python version check
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "ERROR: python3 not found" >&2
+PYTHON="${PYTHON:-python3}"
+if ! command -v "$PYTHON" >/dev/null 2>&1; then
+    echo "ERROR: $PYTHON not found" >&2
     exit 1
 fi
-PY_VERSION=$(python3 -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
+if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+    if [ "$PYTHON" = "python3" ] && command -v python3.11 >/dev/null 2>&1; then
+        PYTHON="python3.11"
+    else
+        PY_VERSION=$("$PYTHON" -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
+        echo "ERROR: Python 3.11 or newer is required; $PYTHON is $PY_VERSION." >&2
+        exit 1
+    fi
+fi
+PY_VERSION=$("$PYTHON" -c 'import sys; print(".".join(map(str, sys.version_info[:2])))')
 echo "Python $PY_VERSION detected"
-if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
-    echo "ERROR: Python 3.11 or newer is required. Install Python 3.11+ and recreate .venv with it." >&2
-    exit 1
-fi
 
 # 2. Virtual environment
 if [ ! -d ".venv" ]; then
-    python3 -m venv .venv
+    "$PYTHON" -m venv .venv
     echo "Created .venv"
 fi
 source .venv/bin/activate
+if ! python -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+    echo "ERROR: .venv uses Python older than 3.11. Move or remove .venv, then rerun setup." >&2
+    exit 1
+fi
 
 # 3. Dependencies (pipeline core + Airflow + MySQL client)
 pip install --upgrade pip

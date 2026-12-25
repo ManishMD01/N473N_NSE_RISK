@@ -50,10 +50,12 @@ is required.
 
 ```bash
 cd nse_realtime_pipeline
-python3.11 -m venv .venv
+curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR="$HOME/.local/bin" UV_NO_MODIFY_PATH=1 sh
+export PATH="$HOME/.local/bin:$PATH"
+uv python install 3.11
+uv venv --python 3.11 .venv
 source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+uv pip install -r requirements.txt
 ```
 
 ## Run
