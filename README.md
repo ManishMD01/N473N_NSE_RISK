@@ -123,9 +123,11 @@ sql_alchemy_conn = postgresql+psycopg2://airflow:airflow@localhost:5432/airflow
 Then run `airflow db migrate` to create the Airflow metadata schema. This is
 completely separate from our `data/nse.duckdb` pipeline data store.
 
-`./scripts/setup.sh` initializes Airflow's metadata database (SQLite by default, MySQL when configured) and runs
-`airflow db migrate`; it does not require administrator access. For a multi-user or production Airflow
-deployment, configure PostgreSQL or MySQL manually using one of the connection
+`./scripts/setup.sh` initializes Airflow's metadata database and runs `airflow db migrate`. It uses MySQL
+(`mysql+mysqldb://airflow:airflow@localhost:3306/airflow`) when a MySQL server is reachable and
+configured; if MySQL is not running or the `mysqlclient` build is unavailable it falls back to SQLite
+(`venv/Airflow/airflow.db`) so Airflow can start on a local/single-machine setup. For a multi-user
+or production Airflow deployment, configure PostgreSQL or MySQL manually using one of the connection
 examples above before running the scheduler and workers.
 
 ### Manual (alternative, not recommended for production)
