@@ -57,7 +57,78 @@ pip install -r requirements.txt
 
 ## Run
 
-For standalone operation without Airflow (Airflow is the recommended execution path):
+Airflow is the recommended execution path. Manual `python main.py` is available as
+an alternative for smoke tests / one-off runs — do not run both at the same time
+(storage deduplication makes reruns safe, but concurrent writers cause races).
+
+### Airflow (recommended)
+
+```bash
+cd nse_realtime_pipeline
+source .venv/bin/activate
+export AIRFLOW_HOME="$PWD/Airflow"
+./setup.sh                         # installs deps, copies DAGs, initializes DuckDB
+pip install "apache-airflow[mysql]" mysqlclient   # optional MySQL metadata store
+./setup_airflow_mysql.sh           # configures MySQL metadata DB + airflow db migrate
+airflow standalone
+```
+
+Four DAGs run automatically during market hours (Mon–Fri):
+
+- `nse_intraday` — runs every minute 09:00–15:59 IST; skips outside market hours;
+  fetches and stores the latest completed bar. Raises on failure.
+- `nse_market_depth` — runs hourly (every hour on the hour); fetches bid/ask/qty
+  quotes from NSEIndia via NSEPython and stores them in the `market_depth` DuckDB
+  table. Raises on failure.
+- `nse_eod_compact` — runs at 15:31 IST; first fetches the completed 15:29 bar
+  (`allow_partial`), then compacts the day's CSV into Parquet, then computes daily
+  per-symbol statistics, then computes fundamentals per symbol. Raises on failure.
+- `nse_gdrive_upload` — runs at 16:00 IST as a **separate, independent DAG**;
+  uploads the day's generated CSV/Parquet/DuckDB files to Google Drive. Supports
+  manual triggers with a `trading_date` conf for backfilling missed days.
+
+DAGs live in `dags/` and are copied into `Airflow/dags/` by `setup.sh`. The DAGs
+auto-detect the project directory whether placed in `<project>/dags/` or
+`<project>/Airflow/dags/`. The DAGs reuse the same `config.py` / storage code and
+cover the full flow (intraday polling + market depth + final 15:29 fetch +
+compaction + Drive upload), so the long-running `python main.py` service is not
+needed when using Airflow.
+
+### Airflow metadata database vs pipeline data store
+
+**Do not use DuckDB as Airflow's metadata store.** Airflow officially supports only
+PostgreSQL or MySQL (SQLite for testing) for its metadata database (`sql_alchemy_conn`).
+DuckDB is an embedded analytical database and cannot handle Airflow's concurrent
+metadata writes from the scheduler, webserver, and workers.
+
+| Purpose | Database | Configuration |
+|---------|----------|---------------|
+| Airflow metadata (DAGs, tasks, connections, variables) | PostgreSQL or MySQL | `sql_alchemy_conn` in `airflow.cfg` |
+| Pipeline data (OHLCV, market depth, fundamentals, stats) | DuckDB (`data/nse.duckdb`) | Accessed directly via `db.py` |
+
+For MySQL:
+
+```ini
+# airflow.cfg
+[database]
+sql_alchemy_conn = mysql+mysqldb://airflow:airflow@localhost:3306/airflow
+```
+
+For PostgreSQL:
+
+```ini
+# airflow.cfg
+[database]
+sql_alchemy_conn = postgresql+psycopg2://airflow:airflow@localhost:5432/airflow
+```
+
+Then run `airflow db migrate` to create the Airflow metadata schema. This is
+completely separate from our `data/nse.duckdb` pipeline data store.
+
+Use `./setup_airflow_mysql.sh` to set up MySQL automatically (creates the `airflow`
+database/user, configures `airflow.cfg`, and runs `airflow db migrate`).
+
+### Manual (alternative, not recommended for production)
 
 Normal operation (market hours only, automatic end-of-day compaction):
 
@@ -81,8 +152,6 @@ python main.py --compact
 The pipeline writes to `data/` and `logs/` relative to the project directory.
 Run one instance at a time so daily files are not written concurrently.
 
-## Configuration
-
 Storage behavior is controlled in `config.py`:
 
 | Setting | Default | Effect |
@@ -103,6 +172,9 @@ Storage behavior is controlled in `config.py`:
 | `FUNDAMENTALS_DB_TABLE` | `"stock_fundamentals"` | DuckDB table name for fundamentals |
 | `fundamentals_csv_name(trading_date)` | `NSE_Stock_Fundamentals_DDMMYYYY.csv` | Function returning the fundamentals CSV filename |
 | `fundamentals_parquet_name(trading_date)` | `NSE_Stock_Fundamentals_DDMMYYYY.parquet` | Function returning the fundamentals Parquet filename |
+| `MARKET_DEPTH_ENABLED` | `True` | Fetch bid/ask/qty market depth from NSEIndia via NSEPython (hourly Airflow DAG `nse_market_depth`) |
+| `MARKET_DEPTH_INTERVAL_MINUTES` | `60` | Interval in minutes between market depth captures (Airflow DAG schedule) |
+| `MARKET_DEPTH_COLUMNS` | `["timestamp", "symbol", "bid_price", "ask_price", "bid_qty", "ask_qty", "last_traded_qty", "ingested_at_ist"]` | Column names for market depth CSV/Parquet/DuckDB table |
 | `GDRIVE_ENABLED` | `False` | Upload the day's CSV/Parquet/DuckDB to Google Drive after compaction |
 | `GDRIVE_FOLDER_ID` | `None` | Target Google Drive folder ID |
 | `GDRIVE_CREDENTIALS_FILE` | `None` | Path to a Google service-account JSON key file |
@@ -116,6 +188,8 @@ data/
   2026-12-24/
     NSE_Stock_Data_24122026.csv
     NSE_Stock_Data_24122026.parquet
+    NSE_Stock_MarketDepth_24122026.csv
+    NSE_Stock_MarketDepth_24122026.parquet
     NSE_Stock_Statistics_24122026.csv
     NSE_Stock_Statistics_24122026.parquet
     NSE_Stock_Fundamentals_24122026.csv
@@ -213,6 +287,20 @@ Fundamentals columns (`NSE_Stock_Fundamentals_DDMMYYYY.csv/parquet`, DuckDB tabl
 | `institutional_holders` | Institutional holders (serialized) |
 | `fetched_at_ist` | When fundamentals were fetched (IST) |
 
+Market depth columns (`NSE_Stock_MarketDepth_DDMMYYYY.csv/parquet`, DuckDB table
+`market_depth`):
+
+| Column | Description |
+| --- | --- |
+| `timestamp` | Capture time in IST (ISO 8601 with offset) |
+| `symbol` | NSE symbol with `.NS` suffix |
+| `bid_price` | Best bid price from NSEIndia order book |
+| `ask_price` | Best ask price from NSEIndia order book |
+| `bid_qty` | Best bid quantity from NSEIndia order book |
+| `ask_qty` | Best ask quantity from NSEIndia order book |
+| `last_traded_qty` | Last traded quantity / total traded volume |
+| `ingested_at_ist` | When the row was ingested (IST) |
+
 ## Behavior Details
 
 - Outside market hours the loop makes no routine network requests and wakes once
@@ -237,59 +325,7 @@ Fundamentals columns (`NSE_Stock_Fundamentals_DDMMYYYY.csv/parquet`, DuckDB tabl
   place to change it; any NSE `.NS` symbols can be used, including a full
   Nifty 50 list, without changing the fetching or storage code.
 
-## Apache Airflow (recommended execution path)
-
-For failure visibility in the Airflow UI, two DAGs are provided in `dags/`:
-
-- `nse_intraday` — runs every minute 09:00–15:59 IST, Mon–Fri; skips outside
-  market hours; fetches and stores the latest completed bar. Raises on failure.
-- `nse_eod_compact` — runs at 15:31 IST, Mon–Fri; first fetches the completed
-  15:29 bar (allow_partial), then compacts the day's CSV into Parquet, then
-  computes daily per-symbol statistics, then computes fundamentals per symbol.
-  Raises on failure.
-- `nse_gdrive_upload` — runs at 16:00 IST, Mon–Fri as a **separate, independent
-  DAG**; uploads the day's generated CSV/Parquet/DuckDB files to Google Drive.
-  It does not depend on the EOD DAG, so if the data-collection machine crashes or
-  loses connectivity, this backup job can still run (on the same or a different
-  worker) to upload whatever files exist. Supports manual triggers with a
-  `trading_date` conf for backfilling missed days.
-
-Install Airflow separately (heavy dependency):
-
-```bash
-pip install -r requirements-airflow.txt
-export AIRFLOW_HOME=/path/to/airflow
-airflow db migrate
-cp -r dags airflow_runner.py "$AIRFLOW_HOME/dags"
-airflow standalone
-```
-
-### Airflow metadata database vs pipeline data store
-
-**Do not use DuckDB as Airflow's metadata store.** Airflow officially supports only
-PostgreSQL or MySQL (SQLite for testing) for its metadata database (`sql_alchemy_conn`).
-DuckDB is an embedded analytical database and cannot handle Airflow's concurrent
-metadata writes from the scheduler, webserver, and workers.
-
-| Purpose | Database | Configuration |
-|---------|----------|---------------|
-| Airflow metadata (DAGs, tasks, connections, variables) | PostgreSQL or MySQL | `sql_alchemy_conn` in `airflow.cfg` |
-| Pipeline data (OHLCV, market depth, fundamentals, stats) | DuckDB (`data/nse.duckdb`) | Accessed directly via `db.py` |
-
-For PostgreSQL:
-
-```ini
-# airflow.cfg
-[database]
-sql_alchemy_conn = postgresql+psycopg2://airflow:airflow@localhost:5432/airflow
-```
-
-Then run `airflow db migrate` to create the Airflow metadata schema. This is
-completely separate from our `data/nse.duckdb` pipeline data store.
-
-Set `PYTHONPATH` to the project directory so the DAGs can import `airflow_runner`.
-
-### Google Drive backup setup
+## Google Drive backup setup
 
 Set these in `config.py` before enabling Drive uploads:
 
