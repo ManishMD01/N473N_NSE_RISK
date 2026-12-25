@@ -272,6 +272,13 @@ def _append_row(symbol, row, bar_timestamp, trading_date, logger):
         header=not path.exists() or path.stat().st_size == 0,
         index=False,
     )
+    if config.DB_ENABLED:
+        try:
+            import db
+
+            db.upsert_rows(row)
+        except Exception as exc:
+            logger.error("Failed to write %s to DuckDB: %s", symbol, exc)
     logger.info(
         "Wrote %s bar %s to %s",
         symbol,
@@ -335,6 +342,14 @@ def _append_combined(rows, trading_date, logger):
             exc,
         )
         return {symbol: 0 for symbol in rows}
+
+    if config.DB_ENABLED:
+        try:
+            import db
+
+            db.upsert_rows(batch)
+        except Exception as exc:
+            logger.error("Failed to write %d row(s) to DuckDB: %s", len(new_rows), exc)
 
     logger.info(
         "Wrote %d bar(s) to %s",

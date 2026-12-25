@@ -57,6 +57,9 @@ def combined_parquet_name(trading_date):
 
 REMOVE_LEGACY_FILES = True
 
+DB_ENABLED = True
+DB_FILE_NAME = "nse.duckdb"
+
 PARQUET_COMPRESSION = "snappy"
 
 LOG_FILE = LOG_DIR / "pipeline.log"

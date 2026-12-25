@@ -14,13 +14,13 @@ is required.
   HTTP 429 / rate-limit responses.
 - Normalizes yfinance MultiIndex columns for single-symbol and multi-symbol responses.
 - Extracts the latest completed 1-minute bar per symbol and appends it to a daily
-  combined CSV (`data/YYYY-MM-DD/combined.csv`) with deduplication against
-  existing `(symbol, timestamp)` pairs. Set `COMBINED_FILES=False` in `config.py`
-  to write one CSV per symbol instead (`data/YYYY-MM-DD/&lt;SYMBOL&gt;.csv`).
+  combined CSV (`data/YYYY-MM-DD/NSE_Stock_Data_DDMMYYYY.csv`) with deduplication
+  against existing `(symbol, timestamp)` pairs, and upserts the same rows into a
+  DuckDB database (`data/nse.duckdb`, table `ohlcv`) when `DB_ENABLED=True`.
 - Validates the latest bar before writing and logs skipped/empty symbols.
 - Compacts and deduplicates each day's combined CSV into a Snappy-compressed
-  combined Parquet file (`data/YYYY-MM-DD/combined.parquet`) after 15:30 IST,
-  using `drop_duplicates(keep="last")` and chronological sorting.
+  combined Parquet file (`data/YYYY-MM-DD/NSE_Stock_Data_DDMMYYYY.parquet`) after
+  15:30 IST, using `drop_duplicates(keep="last")` and chronological sorting.
 - When `REMOVE_LEGACY_FILES=True` (default), existing per-symbol CSVs are migrated
   into the combined CSV on first write/compaction and then removed, along with any
   per-symbol Parquet files, so the system holds one combined CSV + one combined
@@ -77,6 +77,8 @@ Storage behavior is controlled in `config.py`:
 | `COMBINED_CSV_NAME` | `"combined.csv"` | Filename of the combined daily CSV |
 | `COMBINED_PARQUET_NAME` | `"combined.parquet"` | Filename of the combined daily Parquet compaction output |
 | `REMOVE_LEGACY_FILES` | `True` | Migrate existing per-symbol CSVs into the combined file and remove them plus any per-symbol Parquet files |
+| `DB_ENABLED` | `True` | Also upsert each written bar into a DuckDB database (`data/nse.duckdb`, table `ohlcv`) for SQL analytics |
+| `DB_FILE_NAME` | `"nse.duckdb"` | Filename of the DuckDB database under `data/` |
 
 ## Data Layout
 
@@ -85,8 +87,9 @@ Combined daily files (default, `COMBINED_FILES=True`):
 ```text
 data/
   2026-12-24/
-    combined.csv
-    combined.parquet
+    NSE_Stock_Data_24122026.csv
+    NSE_Stock_Data_24122026.parquet
+  nse.duckdb
   .compacted/
     2026-12-24.done
 logs/
@@ -146,6 +149,28 @@ IST-aware timestamp.
   place to change it; any NSE `.NS` symbols can be used, including a full
   Nifty 50 list, without changing the fetching or storage code.
 
+## Setup and Migration
+
+Fresh install on a new system:
+
+```bash
+cd nse_realtime_pipeline
+chmod +x setup.sh
+./setup.sh
+```
+
+Migrate an existing `data/` directory (CSVs, Parquets, `.compacted` markers, DuckDB) without
+overwriting:
+
+```bash
+./setup.sh /path/to/old/data
+# or directly:
+python migrate_data.py --source /path/to/old/data --target ./data
+```
+
+The migration copies missing files and verifies DuckDB row counts and per-day CSV sets; use
+`--force` to overwrite. `nse.duckdb` is a single file and can also be copied manually.
+
 ## Operational Notes
 
 - `yfinance` is an unofficial, community-maintained interface to Yahoo Finance
@@ -159,3 +184,12 @@ IST-aware timestamp.
   directories and compaction markers are created automatically.
 - This project is for educational/personal data collection. Respect the data
   source's terms, rate limits, and your exchange's regulations.
+## Airflow (optional)
+
+DAGs are in `dags/`:
+- `nse_intraday_poll` — runs every minute 09:00–15:59 IST on weekdays, calls `main.py --test-once`.
+- `nse_eod_compact` — runs at 15:35 IST on weekdays, calls `main.py --compact`.
+
+Set `NSE_PIPELINE_DIR` to override the project path. Airflow is not in `requirements.txt`; install it separately
+(e.g. `pip install apache-airflow`). Backfill of full historical days is not automated; use a custom script or
+run `--test-once` per day.
