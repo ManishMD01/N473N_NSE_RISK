@@ -157,8 +157,8 @@ fi
 echo "Initializing Airflow metadata database (may take a minute)..."
 airflow db migrate 2>/dev/null || echo "WARNING: airflow db migrate failed. Run manually after MySQL is ready."
 
-# 14. Verify (PYTHONPATH includes project root so src/ imports work)
-PYTHONPATH="$PROJECT_DIR" python -c "from src import config, fetcher, storage, market_calendar, db; print('Import OK')"
+# 14. Verify (config.py is at project root; src/ modules imported via PYTHONPATH)
+PYTHONPATH="$PROJECT_DIR" python -c "import config; from src import fetcher, storage, market_calendar, db; print('Import OK')"
 PYTHONPATH="$PROJECT_DIR" python -c "from src import db; db.ensure_table(); db.ensure_fundamentals_table(); db.ensure_market_depth_table(); print('DuckDB schema ready (ohlcv, stock_fundamentals, market_depth)'); print('DuckDB rows:', db.row_count())"
 
 echo "=== Setup complete ==="
