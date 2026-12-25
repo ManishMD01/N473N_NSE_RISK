@@ -65,8 +65,8 @@ an alternative for smoke tests / one-off runs — do not run both at the same ti
 
 ```bash
 cd nse_realtime_pipeline
-source venv/bin/activate
-export AIRFLOW_HOME="$PWD/venv/Airflow"
+source .venv/bin/activate
+export AIRFLOW_HOME="$PWD/.venv/Airflow"
 ./scripts/setup.sh                         # installs deps, copies DAGs, initializes DuckDB & MySQL metadata store
 airflow standalone
 ```
@@ -85,9 +85,9 @@ Four DAGs run automatically during market hours (Mon–Fri):
   uploads the day's generated CSV/Parquet/DuckDB files to Google Drive. Supports
   manual triggers with a `trading_date` conf for backfilling missed days.
 
-DAGs live in `dags/` and are copied into `Airflow/dags/` by `scripts/setup.sh`. The DAGs
+DAGs live in `dags/` and are copied into `.venv/Airflow/dags/` by `scripts/setup.sh`. The DAGs
 auto-detect the project directory whether placed in `<project>/dags/` or
-`<project>/Airflow/dags/`. The DAGs reuse the same `config.py` / storage code and
+`<project>/.venv/Airflow/dags/`. The DAGs reuse the same `config.py` / storage code and
 cover the full flow (intraday polling + market depth + final 15:29 fetch +
 compaction + Drive upload), so the long-running `python main.py` service is not
 needed when using Airflow.
@@ -392,11 +392,12 @@ nse_realtime_pipeline/
 │   ├── nse_gdrive_upload_dag.py
 │   ├── nse_intraday_dag.py
 │   └── nse_market_depth_dag.py
-├── data/                      # Daily CSV/Parquet output (created at runtime)
-├── logs/                      # Rotating pipeline.log (created at runtime)
-└── Airflow/                   # Airflow home (created by setup.sh)
-    ├── airflow.cfg            # Configured by setup.sh (MySQL metadata)
-    └── dags/                  # DAGs copied here by setup.sh
+├── .venv/                      # Virtual environment (gitignored)
+│   └── Airflow/                # Airflow home (created by setup.sh, gitignored)
+│       ├── airflow.cfg         # Configured by setup.sh (MySQL metadata)
+│       └── dags/               # DAGs copied here by setup.sh
+├── data/                       # Daily CSV/Parquet output (created at runtime)
+├── logs/                       # Rotating pipeline.log (created at runtime)
 ```
 
 ## Operational Notes

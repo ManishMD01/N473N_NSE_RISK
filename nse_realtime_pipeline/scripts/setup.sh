@@ -59,7 +59,7 @@ pip install "apache-airflow[mysql]" mysqlclient 2>/dev/null || {
 echo "Airflow installed"
 
 # 4. Directories
-mkdir -p data logs Airflow/dags
+mkdir -p data logs "$AIRFLOW_HOME/dags"
 echo "Created data/, logs/, $AIRFLOW_HOME/dags/"
 
 # 5. Copy DAGs into Airflow/dags
