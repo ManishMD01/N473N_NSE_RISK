@@ -1,8 +1,20 @@
 import sys
 from pathlib import Path
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_DIR))
+# Resolve the project directory robustly whether the DAG lives in
+# <project>/dags/ or <project>/Airflow/dags/.
+_candidates = [
+    Path(__file__).resolve().parent.parent,      # <project>/dags/ -> <project>
+    Path(__file__).resolve().parent.parent.parent,  # <project>/Airflow/dags/ -> <project>
+]
+_PROJECT_DIR = None
+for _cand in _candidates:
+    if (_cand / "airflow_runner.py").exists():
+        _PROJECT_DIR = _cand
+        break
+if _PROJECT_DIR is None:
+    _PROJECT_DIR = _candidates[0]
+sys.path.insert(0, str(_PROJECT_DIR))
 
 import pendulum
 from airflow import DAG

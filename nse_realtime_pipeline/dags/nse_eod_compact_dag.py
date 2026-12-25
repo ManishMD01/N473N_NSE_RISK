@@ -1,8 +1,18 @@
 import sys
 from pathlib import Path
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(PROJECT_DIR))
+_candidates = [
+    Path(__file__).resolve().parent.parent,
+    Path(__file__).resolve().parent.parent.parent,
+]
+_PROJECT_DIR = None
+for _cand in _candidates:
+    if (_cand / "airflow_runner.py").exists():
+        _PROJECT_DIR = _cand
+        break
+if _PROJECT_DIR is None:
+    _PROJECT_DIR = _candidates[0]
+sys.path.insert(0, str(_PROJECT_DIR))
 
 import pendulum
 from airflow import DAG
