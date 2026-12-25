@@ -135,9 +135,10 @@ export AIRFLOW_HOME
 export AIRFLOW_CFG="$AIRFLOW_HOME/airflow.cfg"
 airflow config init 2>/dev/null || true
 
-# 12. Configure sql_alchemy_conn to MySQL
+# 12. Configure sql_alchemy_conn: MySQL only if reachable, else SQLite
 if [ -f "$AIRFLOW_CFG" ]; then
-    python3 - <<'PY'
+    if mysqladmin ping --silent 2>/dev/null; then
+        python3 - <<'PY'
 import configparser
 from pathlib import Path
 import os
@@ -149,6 +150,20 @@ with cfg_path.open("w") as fh:
     cfg.write(fh)
 print(f"Set sql_alchemy_conn to MySQL in {cfg_path}")
 PY
+    else
+        python3 - <<'PY'
+import configparser
+from pathlib import Path
+import os
+cfg_path = Path(os.environ["AIRFLOW_CFG"])
+cfg = configparser.ConfigParser()
+cfg.read(cfg_path)
+cfg["database"]["sql_alchemy_conn"] = "sqlite:///" + str(Path(os.environ["AIRFLOW_HOME"]) / "airflow.db")
+with cfg_path.open("w") as fh:
+    cfg.write(fh)
+print(f"WARNING: MySQL not reachable; fell back to SQLite metadata DB in {cfg_path}")
+PY
+    fi
 else
     echo "WARNING: airflow.cfg not found at $AIRFLOW_CFG. Run 'airflow config init' then set [database] sql_alchemy_conn."
 fi
@@ -162,5 +177,6 @@ PYTHONPATH="$PROJECT_DIR" python -c "import config; from src import fetcher, sto
 PYTHONPATH="$PROJECT_DIR" python -c "from src import db; db.ensure_table(); db.ensure_fundamentals_table(); db.ensure_market_depth_table(); print('DuckDB schema ready (ohlcv, stock_fundamentals, market_depth)'); print('DuckDB rows:', db.row_count())"
 
 echo "=== Setup complete ==="
+echo "Metadata backend: $(grep -A1 '^\[database\]' "$AIRFLOW_CFG" | grep sql_alchemy_conn | cut -d= -f2 | xargs)"
 echo "Run: source $VENV_DIR/bin/activate && AIRFLOW_HOME=\"$AIRFLOW_HOME\" airflow standalone"
 echo "DAGs are in $AIRFLOW_HOME/dags/"
