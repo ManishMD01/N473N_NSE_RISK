@@ -2,10 +2,11 @@ import sys
 from pathlib import Path
 
 # Resolve the project directory robustly whether the DAG lives in
-# <project>/dags/ or <project>/Airflow/dags/.
+# <project>/dags/, <project>/Airflow/dags/, or <project>/.venv/Airflow/dags/.
 _candidates = [
-    Path(__file__).resolve().parent.parent,      # <project>/dags/ -> <project>
-    Path(__file__).resolve().parent.parent.parent,  # <project>/Airflow/dags/ -> <project>
+    Path(__file__).resolve().parent.parent,           # <project>/dags/ -> <project>
+    Path(__file__).resolve().parent.parent.parent,    # <project>/Airflow/dags/ -> <project>
+    Path(__file__).resolve().parent.parent.parent.parent,  # <project>/.venv/Airflow/dags/ -> <project>
 ]
 _PROJECT_DIR = None
 for _cand in _candidates:
