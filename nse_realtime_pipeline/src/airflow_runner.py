@@ -123,7 +123,22 @@ def compute_market_depth():
         })
     import pandas as pd
     frame = pd.DataFrame(rows, columns=config.MARKET_DEPTH_COLUMNS)
-    ok = db.upsert_market_depth(frame)
+
+    # Append to a per-day CSV for backup/portability
+    date_dir = config.DATA_DIR / today.isoformat()
+    date_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = date_dir / config.market_depth_csv_name(today)
+    if csv_path.exists() and csv_path.stat().st_size > 0:
+        try:
+            existing = pd.read_csv(csv_path)
+            keys = set(zip(existing["timestamp"].astype(str), existing["symbol"].astype(str)))
+            frame = frame[~frame.apply(lambda r: (str(r["timestamp"]), str(r["symbol"])) in keys, axis=1)]
+        except Exception:
+            pass
+    if not frame.empty:
+        frame.to_csv(csv_path, mode="a", header=not csv_path.exists() or csv_path.stat().st_size == 0, index=False)
+
+    ok = db.upsert_market_depth(frame if not frame.empty else pd.DataFrame(rows, columns=config.MARKET_DEPTH_COLUMNS))
     if ok == 0:
         raise RuntimeError(f"Market depth upsert failed for {today.isoformat()}")
     logger.info("Market depth complete for %s: %d row(s)", today.isoformat(), ok)
