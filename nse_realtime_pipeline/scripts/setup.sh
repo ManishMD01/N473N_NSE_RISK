@@ -77,8 +77,8 @@ if [ -n "$SOURCE" ]; then
     python src/migrate_data.py --source "$SOURCE" --target "$PROJECT_DIR/data"
 fi
 
-# 7. Install MySQL server if not present
-if ! command -v mysqld >/dev/null 2>&1 && ! command -v mysql >/dev/null 2>&1; then
+# 7. Install MySQL server if not present (check for the server daemon, not the client)
+if ! command -v mysqld >/dev/null 2>&1; then
     echo "Installing MySQL server..."
     if command -v apt-get >/dev/null 2>&1; then
         sudo apt-get update -y
@@ -88,19 +88,21 @@ if ! command -v mysqld >/dev/null 2>&1 && ! command -v mysql >/dev/null 2>&1; th
     elif command -v dnf >/dev/null 2>&1; then
         sudo dnf install -y mysql-server
     else
-        echo "WARNING: No supported package manager found. Please install MySQL manually." >&2
+        echo "WARNING: No supported package manager found. Please install MySQL server manually." >&2
     fi
 else
     echo "MySQL server already installed"
 fi
 
-# 8. Start and enable MySQL service
+# 8. Start and enable MySQL service (fallback for systems without systemd, e.g. containers)
 echo "Starting MySQL service..."
-sudo service mysql start 2>/dev/null || sudo systemctl start mysql 2>/dev/null || true
+sudo service mysql start 2>/dev/null || sudo systemctl start mysql 2>/dev/null || sudo mysqld_safe --skip-networking=0 >/dev/null 2>&1 &
 sleep 3
 
+MYSQL_READY=0
 for i in $(seq 1 30); do
-    if mysqladmin ping --silent 2>/dev/null; then
+    if sudo mysqladmin ping --silent 2>/dev/null; then
+        MYSQL_READY=1
         echo "MySQL is ready"
         break
     fi
@@ -108,21 +110,14 @@ for i in $(seq 1 30); do
     sleep 2
 done
 
-if ! mysqladmin ping --silent 2>/dev/null; then
-    echo "WARNING: MySQL did not become ready. Start it manually and re-run setup." >&2
+if [ "$MYSQL_READY" != "1" ]; then
+    echo "WARNING: MySQL did not become ready. Falling back to SQLite metadata DB." >&2
 fi
 
-# 9. Set root password if not already set
-if ! mysql -uroot -e "SELECT 1" >/dev/null 2>&1; then
-    echo "Setting MySQL root password..."
-    mysql -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$MYSQL_ROOT_PW'; FLUSH PRIVILEGES;" 2>/dev/null || \
-    mysql -uroot -e "SET PASSWORD FOR 'root'@'localhost' = PASSWORD('$MYSQL_ROOT_PW'); FLUSH PRIVILEGES;" 2>/dev/null || true
-fi
-
-# 10. Create airflow database and user
-if mysqladmin ping --silent 2>/dev/null; then
+# 9. Create airflow database and user (root via sudo socket auth)
+if [ "$MYSQL_READY" = "1" ]; then
     echo "Creating MySQL database '$MYSQL_DB' and user '$MYSQL_USER'..."
-    mysql -uroot -p"$MYSQL_ROOT_PW" -e "
+    sudo mysql -e "
 CREATE DATABASE IF NOT EXISTS \`$MYSQL_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$MYSQL_USER'@'%' IDENTIFIED BY '$MYSQL_PW';
 GRANT ALL PRIVILEGES ON \`$MYSQL_DB\`.* TO '$MYSQL_USER'@'%';
@@ -130,14 +125,15 @@ FLUSH PRIVILEGES;
 " 2>/dev/null || echo "WARNING: Could not configure MySQL. Run manually."
 fi
 
-# 11. Initialize Airflow config
+# 11. Initialize Airflow config (Airflow 3 auto-creates airflow.cfg on first command;
+#      `config init` was removed in 3.x, so trigger creation with a no-op command)
 export AIRFLOW_HOME
 export AIRFLOW_CFG="$AIRFLOW_HOME/airflow.cfg"
-airflow config init 2>/dev/null || true
+airflow config list >/dev/null 2>&1 || airflow db migrate --help >/dev/null 2>&1 || true
 
-# 12. Configure sql_alchemy_conn: MySQL only if reachable, else SQLite
+# 12. Configure sql_alchemy_conn: MySQL only if ready, else SQLite
 if [ -f "$AIRFLOW_CFG" ]; then
-    if mysqladmin ping --silent 2>/dev/null; then
+    if [ "$MYSQL_READY" = "1" ]; then
         python3 - <<'PY'
 import configparser
 from pathlib import Path
@@ -145,7 +141,7 @@ import os
 cfg_path = Path(os.environ["AIRFLOW_CFG"])
 cfg = configparser.ConfigParser()
 cfg.read(cfg_path)
-cfg["database"]["sql_alchemy_conn"] = "mysql+mysqldb://airflow:airflow@localhost:3306/airflow"
+cfg["database"]["sql_alchemy_conn"] = "mysql+mysqldb://airflow:airflow@127.0.0.1:3306/airflow"
 with cfg_path.open("w") as fh:
     cfg.write(fh)
 print(f"Set sql_alchemy_conn to MySQL in {cfg_path}")
@@ -161,11 +157,11 @@ cfg.read(cfg_path)
 cfg["database"]["sql_alchemy_conn"] = "sqlite:///" + str(Path(os.environ["AIRFLOW_HOME"]) / "airflow.db")
 with cfg_path.open("w") as fh:
     cfg.write(fh)
-print(f"WARNING: MySQL not reachable; fell back to SQLite metadata DB in {cfg_path}")
+print(f"WARNING: MySQL not ready; fell back to SQLite metadata DB in {cfg_path}")
 PY
     fi
 else
-    echo "WARNING: airflow.cfg not found at $AIRFLOW_CFG. Run 'airflow config init' then set [database] sql_alchemy_conn."
+    echo "WARNING: airflow.cfg not found at $AIRFLOW_CFG. Run any 'airflow' command to create it, then set [database] sql_alchemy_conn."
 fi
 
 # 13. Initialize Airflow metadata DB
