@@ -376,7 +376,8 @@ nse_realtime_pipeline/
 ├── ruff.toml                  # Ruff lint configuration
 ├── .gitignore
 ├── scripts/
-│   └── setup.sh               # One-command setup (deps, MySQL, Airflow, DuckDB)
+│   ├── setup.sh               # One-command setup (deps, MySQL, Airflow, DuckDB)
+│   └── commit_data.sh          # Commit generated data to GitHub (one-shot or --watch)
 ├── src/
 │   ├── __init__.py
 │   ├── airflow_runner.py      # Airflow task entry points
